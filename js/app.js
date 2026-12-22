@@ -1393,7 +1393,7 @@ const A = {
   },
   async wipe() {
     if (!(await ask('Hapus SEMUA data LiftLife di HP ini? Ekspor dulu kalau ingin menyimpan cadangan.', 'Lanjut', true))) return;
-    if (!(await ask('Yakin? Latihan, berat badan, lingkar, catatan harian, kebiasaan, dan template akan hilang permanen.', 'Hapus semua', true))) return;
+    if (!(await ask('Yakin? Latihan, berat badan, lingkar, catatan harian, makanan, kebiasaan, dan template akan hilang permanen.', 'Hapus semua', true))) return;
     await wipeAll(); rest = null; saveRest(); applyTheme(); toast('Semua data dihapus.'); go('#beranda');
   }
 };
