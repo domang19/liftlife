@@ -256,3 +256,12 @@ ul.plain li { margin: 6px 0; }
 #toast[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .sheet-panel { transition: none; } .btn:active, .icon:active, .v:active, .tick:active { transform: none; } }
+
+/* Tahap 3: saran dan ringkasan */
+.sug { display: flex; align-items: center; gap: 8px; width: 100%; margin: 4px 0 8px; padding: 10px 12px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; font-size: 14px; text-align: left; }
+.sug .sg-why { color: var(--muted); font-size: 13px; text-decoration: underline; }
+.sg-i { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 8px; font-weight: 700; font-size: 13px; background: var(--chip); color: var(--muted); }
+.sug-naik .sg-i, .sg-i.sug-naik { background: var(--acc); color: #fff; }
+.sug-tambahrep .sg-i, .sg-i.sug-tambahrep { background: var(--done); color: #fff; }
+.sug-turun .sg-i, .sg-i.sug-turun { background: #8a6d1f; color: #fff; }
+.sg-title { margin: 0 0 8px; }

@@ -100,8 +100,8 @@ export const FILES = {
     rows: () => [...db.habits.values()].sort((a, b) => (a.order || 0) - (b.order || 0)).map(h => [h.name, h.active === false ? 0 : 1, h.order || 0])
   },
   gerakan: {
-    file: 'liftlife-gerakan.csv', label: 'Daftar gerakan', header: ['nama', 'otot_utama', 'otot_pendukung', 'jenis', 'istirahat_detik', 'kustom', 'diarsipkan', 'catatan_cara_gerak'],
-    rows: () => [...db.exercises.values()].map(e => [e.name, e.primary, (e.secondary || []).join(';'), e.type, e.rest, e.custom ? 1 : 0, e.archived ? 1 : 0, e.howto || ''])
+    file: 'liftlife-gerakan.csv', label: 'Daftar gerakan', header: ['nama', 'otot_utama', 'otot_pendukung', 'jenis', 'istirahat_detik', 'kustom', 'diarsipkan', 'catatan_cara_gerak', 'rep_min', 'rep_maks'],
+    rows: () => [...db.exercises.values()].map(e => [e.name, e.primary, (e.secondary || []).join(';'), e.type, e.rest, e.custom ? 1 : 0, e.archived ? 1 : 0, e.howto || '', e.repLo || '', e.repHi || ''])
   }
 };
 
@@ -178,13 +178,18 @@ export function planImport(text) {
     for (const r of rows) {
       if (!r.nama) { plan.bad++; continue; }
       const exists = [...db.exercises.values()].find(e => e.name.toLowerCase() === r.nama.toLowerCase());
-      if (exists) { plan.skip++; continue; }
+      const lo = num(r.rep_min), hi = num(r.rep_maks);
+      const rr = lo && hi && lo >= 1 && hi >= lo && hi <= 50 ? { repLo: lo, repHi: hi } : {};
+      if (exists) {
+        if (rr.repLo && (exists.repLo !== rr.repLo || exists.repHi !== rr.repHi)) { plan.update++; puts.push({ ...exists, ...rr }); } else plan.skip++;
+        continue;
+      }
       plan.add++;
       puts.push({
         id: uid(), name: r.nama, primary: MUSCLES.includes(r.otot_utama) ? r.otot_utama : 'Lainnya',
         secondary: (r.otot_pendukung || '').split(';').map(x => x.trim()).filter(x => MUSCLES.includes(x)),
         type: ['beban', 'bb', 'bantu', 'durasi'].includes(r.jenis) ? r.jenis : 'beban',
-        rest: num(r.istirahat_detik) || db.settings.rest, custom: true, archived: r.diarsipkan === '1', howto: r.catatan_cara_gerak || ''
+        rest: num(r.istirahat_detik) || db.settings.rest, custom: true, archived: r.diarsipkan === '1', howto: r.catatan_cara_gerak || '', ...rr
       });
     }
     plan.apply = () => saveMany('exercises', puts);

@@ -10,6 +10,7 @@ import {
   e1rm, loadOf, workoutBw, setE1rm, prsFor, newRecords, avg7, weekStart, WEEK, muscleWeek,
   workoutStats, fmtKg, fmt1, fmtInt, parseNum, historySets, METRICS, addDays, streak, weekSummary
 } from './calc.js';
+import { suggest, weeklyReport, hasWeekData, KIND_ICON } from './coach.js';
 import { FILES, buildFile, planImport, markExported, fmtDateTime } from './csv.js';
 import {
   esc, $, toast, openSheet, closeSheet, ask, lineChart, download, fmtDate, fmtDay, fmtShort,
@@ -32,7 +33,7 @@ export function go(hash) { if (location.hash === hash) render(); else location.h
 let stopAnim = null;
 function render() {
   const { view, arg, arg2 } = parseHash();
-  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan' }[view] || 'beranda';
+  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan', ringkasan: 'beranda' }[view] || 'beranda';
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   let html;
   try {
@@ -46,6 +47,7 @@ function render() {
       case 'tpl': html = viewTemplate(arg); break;
       case 'harian': html = viewHarian(arg); break;
       case 'panduan': html = viewPanduan(); break;
+      case 'ringkasan': html = viewRingkasan(arg); break;
       default: html = viewBeranda();
     }
   } catch (err) {
@@ -91,7 +93,18 @@ function viewBeranda() {
     <form class="row" data-form="bwQuick"><input id="bwq" class="inp" inputmode="decimal" placeholder="Berat hari ini (kg)" aria-label="Berat hari ini dalam kg"><button class="btn primary">Simpan</button></form>
     <a class="btn wide" href="#harian">Catat tidur, protein, kalori, langkah, kebiasaan</a>
   </section>
+  ${reportCard()}
   ${dashboard()}`;
+}
+
+function reportCard() {
+  const from = weekStart() - WEEK;
+  if (!hasWeekData(from)) return '';
+  const r = weeklyReport(from);
+  const up = r.plan.filter(x => x.sg.kind === 'naik').length;
+  const bits = [`${r.cur.workouts} latihan`, `${r.cur.sets} set`];
+  if (r.prs.length) bits.push(`${r.prs.length} gerakan dengan rekor baru`);
+  return `<a class="banner soft" href="#ringkasan/${from}"><b>Ringkasan minggu lalu</b><span>${esc(bits.join(', '))}${up ? ` · ${up} gerakan siap naik beban` : ''}</span><span class="go">Baca</span></a>`;
 }
 
 function dashboard() {
@@ -116,6 +129,7 @@ function dashboard() {
       <div class="dcard"><span class="muted small">Kebiasaan tercapai</span><b>${cur.habitPct === null ? '–' : Math.round(cur.habitPct * 100) + '%'}</b><span class="delta">${cur.hTotal ? cur.hDone + ' dari ' + cur.hTotal : 'atur kebiasaan di Harian'}</span></div>
       ${['sleepH', 'waterMl', 'proteinG', 'kcal', 'steps'].map(mcard).join('')}
     </div>
+    <a class="btn wide" href="#ringkasan/${from}">Baca ringkasan minggu ini</a>
     <a class="btn wide" href="#riwayat" data-a="hist" data-v="grafik">Lihat grafik progres</a>
   </section>`;
 }
@@ -217,6 +231,7 @@ function workoutEditor(w, mode) {
     return `<section class="card ex" data-ex="${exId}">
       <div class="ex-head"><a href="#ex/${exId}" class="grow"><b>${esc(ex?.name || 'Gerakan terhapus')}</b></a><button class="icon" data-a="exMenu" data-w="${w.id}" data-ex="${exId}" aria-label="Menu gerakan">⋯</button></div>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
+      ${active ? sugLine(suggest(exId, { beforeTs: w.start, tplId: w.templateId }), w.id, exId) : ''}
       <div class="sets">
         <div class="sr hd"><span>Set</span><span>Lalu</span><span>${kgHead}</span><span>${repHead}</span><span>RPE</span><span></span></div>
         ${rows.map(s => {
@@ -240,6 +255,15 @@ function workoutEditor(w, mode) {
   ${blocks || '<p class="muted center">Belum ada gerakan. Tambahkan gerakan pertama.</p>'}
   <button class="btn wide" data-a="addEx" data-w="${w.id}">+ Tambah gerakan</button>
   ${active ? `<button class="btn danger-link wide" data-a="discardW" data-id="${w.id}">Batalkan latihan</button>` : `<button class="btn danger-link wide" data-a="delW" data-id="${w.id}">Hapus latihan ini</button>`}`;
+}
+function sugLine(sg, wId, exId) {
+  if (!sg) return '';
+  return `<button class="sug sug-${sg.kind}" data-a="sug" data-w="${wId}" data-ex="${exId}"><span class="sg-i" aria-hidden="true">${KIND_ICON[sg.kind] || '•'}</span><span class="grow">Saran: ${esc(sg.short)}</span><span class="sg-why">Kenapa?</span></button>`;
+}
+function sugBody(sg) {
+  return `<p class="sg-title"><span class="sg-i sug-${sg.kind}" aria-hidden="true">${KIND_ICON[sg.kind] || '•'}</span> <b>${esc(sg.title)}</b>${sg.target ? ` · ${esc(sg.short)}${sg.target.sets ? ' · ' + sg.target.sets + ' set' : ''}` : ''}</p>
+    <ul class="steps">${sg.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    ${sg.notes.length ? `<ul class="avoid">${sg.notes.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`;
 }
 function toLocalInput(ts) {
   const d = new Date(ts);
@@ -421,6 +445,11 @@ function viewExercise(id) {
   byW.reverse();
   return `<header class="top"><a class="back" href="javascript:history.back()" aria-label="Kembali">‹</a><h1>${esc(ex.name)}</h1><button class="icon" data-a="editEx" data-id="${ex.id}" aria-label="Ubah gerakan">✎</button></header>
   <section class="card"><p class="muted">${esc(TYPES[ex.type])}<br>Otot utama: <b>${esc(ex.primary)}</b>${ex.secondary?.length ? ' · pendukung: ' + esc(ex.secondary.join(', ')) : ''}<br>Istirahat: ${ex.rest} detik</p></section>
+  ${(() => {
+    const lastW = finishedWorkouts().find(w => (w.items || []).includes(id));
+    const sg = suggest(id, { tplId: lastW?.templateId });
+    return sg ? `<section class="card" id="sug-card"><h2>Saran sesi berikutnya</h2>${sugBody(sg)}<p class="muted small">Saran ini memakai aturan tetap (double progression) dari catatanmu. Kamu yang memutuskan; dengarkan badanmu.</p></section>` : '';
+  })()}
   ${guideSection(ex)}
   <section class="card"><h2>Rekor pribadi</h2>
     ${isDur ? prLine('Durasi terlama', pr.dur, p => p.v + ' detik') : `
@@ -435,6 +464,47 @@ function viewExercise(id) {
   <section class="card"><h2>Riwayat</h2>
     ${byW.map(w => `<a class="li small" href="#w/${w.id}"><span>${esc(fmtShort(w.start))}</span><span class="grow">${seen.get(w.id).map(s => esc(setText(s, ex)) + (s.rpe ? '@' + fmtKg(s.rpe) : '')).join(', ')}</span></a>`).join('') || '<p class="muted">–</p>'}
   </section>`;
+}
+
+// ================= Ringkasan mingguan =================
+function viewRingkasan(arg) {
+  let from = Number(arg);
+  if (!from) from = weekStart() - WEEK;
+  from = weekStart(from + 12 * 3600e3);
+  const r = weeklyReport(from);
+  const c = r.cur, p = r.prev;
+  const isNow = from === weekStart();
+  const sign = v => (v > 0 ? '+' : '') + v;
+  const mLine = (k, f) => {
+    const m = METRICS[k], a = c.metrics[k].avg, b = p.metrics[k].avg;
+    if (a === null) return '';
+    return `<div class="li small"><span class="grow">${m.label}</span><b>${f(a)} ${m.unit}</b><span class="muted">${b === null ? '' : 'minggu lalu ' + f(b)}</span></div>`;
+  };
+  const head = `<header class="top"><a class="back" href="#beranda" aria-label="Kembali">‹</a><h1>Ringkasan mingguan</h1></header>
+  <div class="weeknav"><a class="icon" href="#ringkasan/${from - WEEK}" aria-label="Minggu sebelumnya">‹</a><h2 class="m0">${esc(fmtShort(from))} – ${esc(fmtShort(from + WEEK - 1))}${isNow ? ' (berjalan)' : ''}</h2>${from + WEEK <= weekStart() ? `<a class="icon" href="#ringkasan/${from + WEEK}" aria-label="Minggu berikutnya">›</a>` : '<span class="icon"></span>'}</div>`;
+  if (!hasWeekData(from)) return head + '<section class="card"><p class="muted">Belum ada catatan di minggu ini.</p></section>';
+  const lead = c.workouts
+    ? `${c.workouts} latihan di ${r.trainDays} hari, ${c.sets} set, ${fmtInt(c.vol)} kg volume${r.volPct !== null ? ` (${sign(r.volPct)}% dari minggu lalu)` : ''}.`
+    : 'Belum ada latihan beban tercatat minggu ini.';
+  return `${head}
+  <section class="card"><h2>Latihan</h2><p>${esc(lead)}</p>
+    ${r.ws.map(w => `<a class="li small" href="#w/${w.id}"><span>${esc(fmtDate(w.start))}</span><span class="grow">${esc(w.name)}</span></a>`).join('')}
+  </section>
+  ${r.prs.length ? `<section class="card"><h2>Rekor baru</h2>${r.prs.map(x => `<a class="li small" href="#ex/${x.ex.id}"><span class="grow"><b>${esc(x.ex.name)}</b><span class="muted small">${esc([...x.labels].join(', '))}</span></span><span>${esc(setText(x.best.s, x.ex))}</span></a>`).join('')}</section>` : ''}
+  ${r.muscles.length || r.missed.length ? `<section class="card"><h2>Set per otot</h2>
+    ${r.muscles.map(([m, v]) => `<div class="li small"><span class="grow">${esc(m)}</span><b>${fmt1(v.sets)} set</b></div>`).join('')}
+    ${r.missed.length ? `<p class="muted small">Biasanya dilatih, tapi belum ada set minggu ini: ${esc(r.missed.join(', '))}.</p>` : ''}
+    <p class="muted small">Otot pendukung dihitung setengah set.</p></section>` : ''}
+  <section class="card"><h2>Gaya hidup</h2>
+    ${r.bw.a0 ? `<div class="li small"><span class="grow">Berat badan (rata-rata 7 hari)</span><b>${fmt1(r.bw.a0)} kg</b><span class="muted">${r.bw.a1 ? 'minggu lalu ' + fmt1(r.bw.a1) : ''}</span></div>` : ''}
+    ${c.hTotal ? `<div class="li small"><span class="grow">Kebiasaan tercapai</span><b>${Math.round(c.habitPct * 100)}%</b><span class="muted">${c.hDone} dari ${c.hTotal}</span></div>` : ''}
+    ${mLine('sleepH', fmt1)}${mLine('waterMl', fmtInt)}${mLine('proteinG', fmtInt)}${mLine('kcal', fmtInt)}${mLine('steps', fmtInt)}
+    ${r.bwNote ? `<p class="note">${esc(r.bwNote)}</p>` : ''}
+    <p class="muted small">LiftLife hanya mencatat dan tidak memberi saran diet.</p>
+  </section>
+  ${r.plan.length ? `<section class="card"><h2>Untuk sesi berikutnya</h2>
+    ${r.plan.map(x => `<a class="li small" href="#ex/${x.ex.id}"><span class="sg-i sug-${x.sg.kind}" aria-hidden="true">${KIND_ICON[x.sg.kind]}</span><span class="grow"><b>${esc(x.ex.name)}</b><span class="muted small">${esc(x.sg.title)}</span></span><span>${esc(x.sg.short)}</span></a>`).join('')}
+    <p class="muted small">Ketuk gerakan untuk melihat alasannya.</p></section>` : ''}`;
 }
 
 // ================= Tubuh =================
@@ -576,7 +646,7 @@ function viewLainnya() {
     <button class="btn danger-link wide" data-a="wipe">Hapus semua data</button>
   </section>
   <section class="card"><h2>Privasi</h2><p class="muted small">LiftLife tidak memakai akun, server, iklan, atau analitik. Aplikasi tidak mengirim data ke mana pun; ekspor hanya membuat file di HP-mu. Data bisa hilang kalau data browser atau aplikasi ini dihapus, jadi ekspor secara rutin.</p>
-  <p class="muted small">LiftLife versi 1.1 (Tahap 2)</p></section>`;
+  <p class="muted small">LiftLife versi 1.2 (Tahap 3)</p></section>`;
 }
 
 // ================= Lembar: pilih gerakan =================
@@ -615,6 +685,8 @@ function exerciseForm(id, onSaved) {
     <p class="lbl">Otot pendukung</p>
     <div class="chips">${MUSCLES.filter(m => m !== 'Lainnya').map(m => `<button class="chip ${ex.secondary.includes(m) ? 'on' : ''}" data-sec="${esc(m)}">${esc(m)}</button>`).join('')}</div>
     <label class="lbl">Catatan cara gerak (opsional)<textarea class="inp" id="ef-howto" rows="3" placeholder="mis. kursi di lubang 4, genggaman lebar">${esc(ex.howto || '')}</textarea></label>
+    <p class="lbl">Rentang repetisi untuk saran (opsional)</p>
+    <div class="row"><input class="inp" id="ef-lo" inputmode="numeric" placeholder="min, mis. 8" aria-label="Repetisi minimum" value="${ex.repLo || ''}"><input class="inp" id="ef-hi" inputmode="numeric" placeholder="maks, mis. 12" aria-label="Repetisi maksimum" value="${ex.repHi || ''}"></div>
     <label class="lbl">Waktu istirahat<select class="inp" id="ef-rest">${[30, 45, 60, 75, 90, 120, 150, 180, 240, 300].map(v => `<option value="${v}" ${v == ex.rest ? 'selected' : ''}>${fmtDur(v * 1000)}</option>`).join('')}</select></label>
     <button class="btn primary wide" id="ef-save">Simpan</button>
     ${id ? `<button class="btn wide" id="ef-arch">${ex.archived ? 'Pulihkan dari arsip' : 'Arsipkan (sembunyikan dari daftar)'}</button>
@@ -630,6 +702,9 @@ function exerciseForm(id, onSaved) {
         const obj = { ...ex, id: id || uid(), name, type: body.querySelector('#ef-type').value, primary: body.querySelector('#ef-primary').value,
           secondary: [...body.querySelectorAll('[data-sec].on')].map(b => b.dataset.sec), rest: Number(body.querySelector('#ef-rest').value), howto: body.querySelector('#ef-howto').value.trim() };
         obj.secondary = obj.secondary.filter(m => m !== obj.primary);
+        const lo = parseNum(body.querySelector('#ef-lo').value), hi = parseNum(body.querySelector('#ef-hi').value);
+        if ((lo || hi) && !(lo >= 1 && hi >= lo && hi <= 50)) { toast('Rentang repetisi tidak valid. Isi minimum dan maksimum, mis. 8 dan 12.'); return; }
+        if (lo && hi) { obj.repLo = Math.round(lo); obj.repHi = Math.round(hi); } else { delete obj.repLo; delete obj.repHi; }
         await save('exercises', obj);
         closeSheet(); toast('Gerakan disimpan.'); render();
         if (onSaved) onSaved(obj.id);
@@ -1063,6 +1138,23 @@ const A = {
   async theme(d) { await setSetting('theme', d.v); applyTheme(); render(); },
   manageEx() { manageExercises(); },
   editEx(d) { exerciseForm(d.id); },
+  sug(d) {
+    const w = db.workouts.get(d.w); if (!w) return;
+    const sg = suggest(d.ex, { beforeTs: w.start, tplId: w.templateId });
+    if (!sg) return;
+    const ex = exercise(d.ex);
+    const open = setsOf(w.id).filter(s => s.exId === d.ex && !s.done && s.kind !== 'pemanasan' && s.kind !== 'drop');
+    openSheet(`<h3>${esc(ex.name)}</h3>${sugBody(sg)}
+      ${sg.target && open.length ? `<button class="btn primary wide" id="sg-use">Pakai untuk ${open.length} set yang belum dicentang</button>` : ''}
+      <p class="muted small">Saran memakai aturan tetap dari catatanmu. Kamu yang memutuskan; kalau terasa nyeri, berhenti.</p>`, body => {
+      const b = body.querySelector('#sg-use');
+      if (b) b.addEventListener('click', async () => {
+        const t = sg.target;
+        await saveMany('sets', open.map(s => ex.type === 'durasi' ? { ...s, sec: t.sec } : { ...s, kg: t.kg, reps: t.reps }));
+        closeSheet(); toast('Saran dipakai. Kamu tetap bisa mengubah tiap set.'); render();
+      });
+    });
+  },
   async export1(d) { const f = buildFile(d.k); download(f.name, f.text); await markExported(); render(); toast('File ' + f.name + ' dibuat.'); },
   async exportAll() {
     const kinds = Object.keys(FILES);
