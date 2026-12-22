@@ -107,7 +107,7 @@ function ring(v, target, label, unit, f = fmtInt) {
   const has = v !== undefined && v !== null && v !== '';
   const pct = target && has ? Math.min(1, v / target) : (has ? 1 : 0);
   const C = 2 * Math.PI * 26;
-  return `<div class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="rg-bg" cx="32" cy="32" r="26"/><circle class="rg-fg${target ? '' : ' nt'}" cx="32" cy="32" r="26" stroke-dasharray="${(pct * C).toFixed(1)} ${C.toFixed(1)}"/></svg>
+  return `<div class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="rg-bg" cx="32" cy="32" r="26"/><circle class="rg-fg${target ? '' : ' nt'}${pct ? '' : ' zero'}" cx="32" cy="32" r="26" stroke-dasharray="${(pct * C).toFixed(1)} ${C.toFixed(1)}"/></svg>
     <b>${has ? f(v) : '–'}</b><span>${label}${target ? ` / ${f(target)}` : ''} ${unit}</span></div>`;
 }
 function hero(today, tg) {

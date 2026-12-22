@@ -117,8 +117,8 @@ export function searchFoods(q, limit = 8) {
       if (a === n) best = Math.max(best, 100);
       else if (a.startsWith(n + ' ') || a.startsWith(n)) best = Math.max(best, 70 - (a.length - n.length) / 10);
       else if (n.startsWith(a + ' ') || n.endsWith(' ' + a)) best = Math.max(best, 55 + a.length / 10);
-      else if (a.includes(n)) best = Math.max(best, 40);
-      else if (n.split(' ').every(w => a.includes(w))) best = Math.max(best, 35);
+      else if ((' ' + a).includes(' ' + n)) best = Math.max(best, 40);
+      else if (n.split(' ').every(w => (' ' + a).includes(' ' + w))) best = Math.max(best, 35);
     }
     if (!f.builtin && best) best += 5; // makanan buatan sendiri didahulukan
     if (best) out.push({ f, score: best });
