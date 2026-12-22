@@ -64,12 +64,13 @@ function viewBeranda() {
   const last = bl[bl.length - 1];
   const a7 = avg7(localDate(), bl);
   const tpls = [...db.templates.values()].sort((a, b) => (a.order || 0) - (b.order || 0));
-  const hasData = db.sets.size || db.bodyweight.size;
-  const needBackup = hasData && Date.now() - (db.settings.lastExport || 0) > 7 * 864e5;
+  const firstTs = Math.min(Infinity, ...[...db.workouts.values()].map(w => w.start), ...[...db.bodyweight.keys()].map(d => new Date(d + 'T12:00:00').getTime()));
+  const since = Math.max(db.settings.lastExport || 0, isFinite(firstTs) ? firstTs : Date.now());
+  const needBackup = (db.sets.size || db.bodyweight.size) && Date.now() - since > 7 * 864e5;
   return `
   <header class="top"><h1>LiftLife</h1><span class="muted">${esc(fmtDate(Date.now()))}</span></header>
   ${aw ? `<a class="banner" href="#latihan"><b>Latihan sedang berjalan</b><span>${esc(aw.name)} · <span id="elapsed" data-start="${aw.start}">${fmtDur(Date.now() - aw.start)}</span></span><span class="go">Lanjutkan</span></a>` : ''}
-  ${needBackup ? `<a class="banner soft" href="#lainnya"><b>Cadangkan datamu</b><span>Ekspor CSV terakhir lebih dari 7 hari lalu.</span><span class="go">Ekspor</span></a>` : ''}
+  ${needBackup ? `<a class="banner soft" href="#lainnya"><b>Cadangkan datamu</b><span>${db.settings.lastExport ? 'Ekspor CSV terakhir lebih dari 7 hari lalu.' : 'Datamu belum pernah diekspor.'}</span><span class="go">Ekspor</span></a>` : ''}
   <section class="card">
     <h2>Minggu ini</h2>
     <div class="stats"><div><b>${thisWeek.length}</b><span>latihan</span></div><div><b>${sets}</b><span>set</span></div><div><b>${fmtInt(vol)}</b><span>kg volume</span></div></div>
@@ -565,7 +566,7 @@ function editSet(id, focus) {
         if (isDur) { upd.sec = Math.round(rep); upd.reps = null; } else upd.reps = Math.round(rep);
         await save('sets', upd);
         closeSheet();
-        afterDone(upd, wasDone, w);
+        await afterDone(upd, wasDone, w);
         render();
       }
       if (e.target.closest('#es-del')) {
@@ -576,7 +577,18 @@ function editSet(id, focus) {
   });
 }
 
-function afterDone(s, wasDone, w) {
+async function fillNext(s) {
+  // Set berikutnya pada gerakan yang sama yang masih kosong diisi angka set ini, supaya cukup 1 ketukan.
+  const empty = v => v === null || v === undefined || v === '';
+  const later = setsOf(s.workoutId).filter(x => x.exId === s.exId && x.order > s.order && !x.done && x.kind === s.kind
+    && (empty(x.kg) || (empty(x.reps) && empty(x.sec))));
+  if (later.length) await saveMany('sets', later.map(x => ({
+    ...x, kg: empty(x.kg) ? s.kg : x.kg,
+    reps: empty(x.reps) && empty(x.sec) ? s.reps : x.reps, sec: empty(x.reps) && empty(x.sec) ? s.sec : x.sec
+  })));
+}
+async function afterDone(s, wasDone, w) {
+  if (!wasDone) await fillNext(s);
   if (!wasDone && w && !w.end) startRest(exercise(s.exId));
   const recs = newRecords(s);
   if (recs.length) toast('Rekor baru: ' + recs.join(', ') + '!', 3500);
@@ -682,7 +694,7 @@ const A = {
     if (!okVal) { editSet(s.id, 'kg'); return; }
     const upd = { ...s, done: true, at: s.at || Date.now() };
     await save('sets', upd);
-    afterDone(upd, false, w);
+    await afterDone(upd, false, w);
     render();
   },
   editSet(d) { editSet(d.id, d.f); },
