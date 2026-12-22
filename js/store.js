@@ -3,11 +3,11 @@
 import { SEED_EXERCISES, SEED_VERSION, DEFAULT_SETTINGS } from './data.js';
 
 const DB_NAME = 'liftlife';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORES = {
   exercises: 'id', templates: 'id', workouts: 'id', sets: 'id',
   bodyweight: 'date', measurements: 'id', settings: 'key',
-  daily: 'date', habits: 'id'
+  daily: 'date', habits: 'id', meals: 'id', foods: 'id'
 };
 
 let dbPromise = null;
@@ -48,7 +48,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export const db = {
   exercises: new Map(), templates: new Map(), workouts: new Map(), sets: new Map(),
   bodyweight: new Map(), measurements: new Map(), settings: { ...DEFAULT_SETTINGS },
-  daily: new Map(), habits: new Map()
+  daily: new Map(), habits: new Map(), meals: new Map(), foods: new Map()
 };
 
 export async function load() {

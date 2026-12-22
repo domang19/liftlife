@@ -99,6 +99,14 @@ export const FILES = {
     file: 'liftlife-kebiasaan.csv', label: 'Kebiasaan', header: ['nama_kebiasaan', 'aktif', 'urutan'],
     rows: () => [...db.habits.values()].sort((a, b) => (a.order || 0) - (b.order || 0)).map(h => [h.name, h.active === false ? 0 : 1, h.order || 0])
   },
+  makanan: {
+    file: 'liftlife-makanan.csv', label: 'Catatan makanan', header: ['tanggal', 'makan', 'nama_makanan', 'gram', 'kalori_kkal', 'protein_g', 'karbo_g', 'lemak_g'],
+    rows: () => [...db.meals.values()].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at).map(m => [m.date, m.meal, m.name, m.g, m.kcal, m.p, m.c, m.f])
+  },
+  makanansendiri: {
+    file: 'liftlife-makanan-sendiri.csv', label: 'Makanan buatan sendiri', header: ['nama_makanan_sendiri', 'kalori_100g', 'protein_100g', 'karbo_100g', 'lemak_100g'],
+    rows: () => [...db.foods.values()].map(f => [f.name, f.kcal, f.p, f.c, f.f])
+  },
   gerakan: {
     file: 'liftlife-gerakan.csv', label: 'Daftar gerakan', header: ['nama', 'otot_utama', 'otot_pendukung', 'jenis', 'istirahat_detik', 'kustom', 'diarsipkan', 'catatan_cara_gerak', 'rep_min', 'rep_maks'],
     rows: () => [...db.exercises.values()].map(e => [e.name, e.primary, (e.secondary || []).join(';'), e.type, e.rest, e.custom ? 1 : 0, e.archived ? 1 : 0, e.howto || '', e.repLo || '', e.repHi || ''])
@@ -119,6 +127,8 @@ export function detectKind(header) {
   if (has('nama', 'otot_utama', 'jenis')) return 'gerakan';
   if (has('tanggal', 'air_ml', 'langkah')) return 'harian';
   if (has('nama_kebiasaan', 'aktif')) return 'kebiasaan';
+  if (has('tanggal', 'makan', 'nama_makanan', 'gram')) return 'makanan';
+  if (has('nama_makanan_sendiri', 'kalori_100g')) return 'makanansendiri';
   return null;
 }
 
@@ -203,6 +213,34 @@ export function planImport(text) {
       plan.add++; puts.push({ id: uid(), name: r.nama_kebiasaan, active: r.aktif !== '0', order: order++ });
     }
     plan.apply = () => saveMany('habits', puts);
+  }
+
+  if (kind === 'makanan') {
+    // Total kalori dan protein harian sudah ada di file harian, jadi impor ini hanya memulihkan rinciannya.
+    const puts = [];
+    const key = m => [m.date, m.meal, m.name.toLowerCase(), m.g].join('|');
+    const have = new Set([...db.meals.values()].map(key));
+    let t = Date.now();
+    for (const r of rows) {
+      const g = num(r.gram), kcal = num(r.kalori_kkal);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.tanggal) || !r.nama_makanan || !g || g <= 0 || kcal === null || kcal < 0) { plan.bad++; continue; }
+      const m = { id: uid(), date: r.tanggal, meal: r.makan || 'Makan 1', foodId: null, name: r.nama_makanan, g, kcal, p: num(r.protein_g) || 0, c: num(r.karbo_g) || 0, f: num(r.lemak_g) || 0, at: t++ };
+      if (have.has(key(m))) { plan.skip++; continue; }
+      have.add(key(m)); plan.add++; puts.push(m);
+    }
+    plan.apply = () => saveMany('meals', puts);
+  }
+
+  if (kind === 'makanansendiri') {
+    const puts = [];
+    for (const r of rows) {
+      const kcal = num(r.kalori_100g);
+      if (!r.nama_makanan_sendiri || kcal === null || kcal < 0 || kcal > 950) { plan.bad++; continue; }
+      if ([...db.foods.values()].some(f => f.name.toLowerCase() === r.nama_makanan_sendiri.toLowerCase())) { plan.skip++; continue; }
+      plan.add++;
+      puts.push({ id: uid(), name: r.nama_makanan_sendiri, kcal, p: num(r.protein_100g) || 0, c: num(r.karbo_100g) || 0, f: num(r.lemak_100g) || 0, unit: null });
+    }
+    plan.apply = () => saveMany('foods', puts);
   }
 
   if (kind === 'harian') {

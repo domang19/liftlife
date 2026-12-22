@@ -11,6 +11,7 @@ import {
   workoutStats, fmtKg, fmt1, fmtInt, parseNum, historySets, METRICS, addDays, streak, weekSummary
 } from './calc.js';
 import { suggest, weeklyReport, hasWeekData, KIND_ICON } from './coach.js';
+import { parseFoodText, searchFoods, foodById, nutrOf, makeEntry, MEALS, FOOD_SOURCE, ACTIVITY, calorieNeeds, allFoods } from './foods.js';
 import { FILES, buildFile, planImport, markExported, fmtDateTime } from './csv.js';
 import {
   esc, $, toast, openSheet, closeSheet, ask, lineChart, download, fmtDate, fmtDay, fmtShort,
@@ -30,7 +31,7 @@ function parseHash() {
 }
 export function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 
-let stopAnim = null;
+let stopAnim = null, lastView = null;
 function render() {
   const { view, arg, arg2 } = parseHash();
   const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan', ringkasan: 'beranda' }[view] || 'beranda';
@@ -56,6 +57,11 @@ function render() {
   }
   if (stopAnim) { stopAnim(); stopAnim = null; }
   app.innerHTML = html;
+  if (view !== lastView) {
+    lastView = view;
+    app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
+    clearTimeout(render._t); render._t = setTimeout(() => app.classList.remove('enter'), 700);
+  }
   const fig = $('#fig-anim');
   if (fig && !matchMedia('(prefers-reduced-motion: reduce)').matches) stopAnim = animate(fig, fig.dataset.p, { noProps: fig.dataset.np === '1' });
   const ps = $('#persist-st');
@@ -76,7 +82,7 @@ function viewBeranda() {
   const today = dayLog(localDate());
   const tg = db.settings.targets || {};
   return `
-  <header class="top"><h1>LiftLife</h1><span class="muted">${esc(fmtDate(Date.now()))}</span><a class="icon" href="#lainnya" aria-label="Lainnya dan pengaturan">⚙</a></header>
+  ${hero(today, tg)}
   ${aw ? `<a class="banner" href="#latihan"><b>Latihan sedang berjalan</b><span>${esc(aw.name)} · <span id="elapsed" data-start="${aw.start}">${fmtDur(Date.now() - aw.start)}</span></span><span class="go">Lanjutkan</span></a>` : ''}
   ${needBackup ? `<a class="banner soft" href="#lainnya"><b>Cadangkan datamu</b><span>${db.settings.lastExport ? 'Ekspor CSV terakhir lebih dari 7 hari lalu.' : 'Datamu belum pernah diekspor.'}</span><span class="go">Ekspor</span></a>` : ''}
   <section class="card">
@@ -97,6 +103,23 @@ function viewBeranda() {
   ${dashboard()}`;
 }
 
+function ring(v, target, label, unit, f = fmtInt) {
+  const has = v !== undefined && v !== null && v !== '';
+  const pct = target && has ? Math.min(1, v / target) : (has ? 1 : 0);
+  const C = 2 * Math.PI * 26;
+  return `<div class="ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="rg-bg" cx="32" cy="32" r="26"/><circle class="rg-fg${target ? '' : ' nt'}" cx="32" cy="32" r="26" stroke-dasharray="${(pct * C).toFixed(1)} ${C.toFixed(1)}"/></svg>
+    <b>${has ? f(v) : '–'}</b><span>${label}${target ? ` / ${f(target)}` : ''} ${unit}</span></div>`;
+}
+function hero(today, tg) {
+  const h = new Date().getHours();
+  const greet = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
+  const wk = weekSummary(weekStart());
+  return `<section class="hero">
+    <div class="hero-top"><div><span class="hero-k">${esc(fmtDate(Date.now()))}</span><h1>${greet}</h1></div><a class="icon hero-ic" href="#lainnya" aria-label="Lainnya dan pengaturan">⚙</a></div>
+    <div class="hero-wk"><span><b>${wk.workouts}</b> latihan</span><span><b>${wk.sets}</b> set</span><span><b>${fmtInt(wk.vol)}</b> kg minggu ini</span></div>
+    <a class="rings" href="#harian" aria-label="Buka catatan harian">${ring(today.kcal, tg.kcal, 'kkal', '')}${ring(today.proteinG, tg.proteinG, 'protein', 'g')}${ring(today.waterMl ? today.waterMl / 1000 : null, tg.waterMl ? tg.waterMl / 1000 : null, 'air', 'L', fmt1)}</a>
+  </section>`;
+}
 function reportCard() {
   const from = weekStart() - WEEK;
   if (!hasWeekData(from)) return '';
@@ -583,11 +606,207 @@ function viewHarian(arg) {
   <section class="card">${['waterMl', 'sleepH', 'proteinG', 'kcal', 'steps'].map(row).join('')}
     <button class="btn ghost wide" data-a="editTargets">Atur target harian</button>
   </section>
+  ${mealsCard(day)}
   <section class="card"><h2>Kebiasaan</h2>
     ${habits.map(h => { const on = !!(log.habits || {})[h.id]; const st = streak(h.id, today); return `<button class="habit ${on ? 'on' : ''}" data-a="toggleHabit" data-id="${h.id}" data-d="${day}" aria-pressed="${on}"><span class="hk">✓</span><span class="grow">${esc(h.name)}</span><span class="muted small">${st ? st + ' hari beruntun' : ''}</span></button>`; }).join('') || '<p class="muted">Belum ada kebiasaan. Tambahkan yang ingin kamu jaga, misalnya peregangan 10 menit.</p>'}
     <button class="btn ghost wide" data-a="manageHabits">Atur kebiasaan</button>
   </section>
   <p class="muted small center">LiftLife hanya mencatat. Untuk target makan atau berat badan, ikuti saran dokter atau ahli gizi.</p>`;
+}
+
+function mealsOf(day) { return [...db.meals.values()].filter(m => m.date === day).sort((a, b) => a.at - b.at); }
+function mealsCard(day) {
+  const list = mealsOf(day);
+  const groups = [...new Set([...MEALS, ...list.map(m => m.meal)])].map(name => ({ name, items: list.filter(m => m.meal === name) })).filter(g => g.items.length);
+  const sum = a => a.reduce((t, m) => ({ kcal: t.kcal + (m.kcal || 0), p: t.p + (m.p || 0) }), { kcal: 0, p: 0 });
+  const tot = sum(list);
+  return `<section class="card" id="meals"><div class="card-h"><h2>Makanan</h2>${list.length ? `<span class="pill">${fmtInt(tot.kcal)} kkal · ${fmtInt(tot.p)} g protein</span>` : ''}</div>
+    ${groups.map(g => { const st = sum(g.items); return `<div class="meal"><div class="meal-h"><b>${esc(g.name)}</b><span class="muted small">${fmtInt(st.kcal)} kkal · ${fmt1(st.p)} g protein</span></div>
+      ${g.items.map(m => `<button class="food-row" data-a="editMeal" data-id="${m.id}"><span class="grow">${esc(m.name)}<span class="muted small">${fmtInt(m.g)} g</span></span><span class="mono">${fmtInt(m.kcal)} kkal</span></button>`).join('')}</div>`; }).join('') || '<p class="muted">Belum ada makanan tercatat. Tulis misalnya "100g nasi, 200g ayam", LiftLife menghitung perkiraan kalori dan proteinnya.</p>'}
+    <button class="btn primary wide" data-a="addFood" data-d="${day}">+ Catat makanan</button>
+    <div class="grid2"><button class="btn ghost" data-a="calc">Kalkulator kalori</button><button class="btn ghost" data-a="customFood">Makanan sendiri</button></div>
+    <p class="muted small">Kalori dan protein dari makanan ikut menambah angka harian di atas. ${esc(FOOD_SOURCE)}</p>
+  </section>`;
+}
+async function addToDaily(day, dk, dp) {
+  const log = dayLog(day);
+  const n = { ...log, date: day, habits: log.habits || {} };
+  const k = Math.max(0, Math.round((n.kcal || 0) + dk)), pr = Math.max(0, Math.round(((n.proteinG || 0) + dp) * 10) / 10);
+  if (k) n.kcal = k; else delete n.kcal;
+  if (pr) n.proteinG = Math.round(pr); else delete n.proteinG;
+  await save('daily', n);
+}
+function nextMeal(day) {
+  const used = new Set(mealsOf(day).map(m => m.meal));
+  return MEALS.slice(0, 3).find(m => !used.has(m)) || 'Camilan';
+}
+function foodSheet(day, meal) {
+  const st = { meal: meal || nextMeal(day), items: [], text: '' };
+  const recent = [];
+  const seen = new Set();
+  for (const m of [...db.meals.values()].sort((a, b) => b.at - a.at)) {
+    const f = m.foodId && foodById(m.foodId);
+    const k = m.foodId + '|' + m.g;
+    if (!f || seen.has(k)) continue;
+    seen.add(k); recent.push({ f, g: m.g });
+    if (recent.length >= 6) break;
+  }
+  const itemHtml = (it, i) => {
+    const opts = [...new Map([...(it.food ? [it.food] : []), ...it.cands].map(f => [f.id, f])).values()];
+    const n = it.food && it.g ? nutrOf(it.food, it.g) : null;
+    return `<div class="fitem">
+      <select class="inp" data-fi="${i}" aria-label="Makanan untuk ${esc(it.text || it.name)}">${it.food ? '' : '<option value="">Pilih makanan…</option>'}${opts.map(f => `<option value="${f.id}" ${it.food && f.id === it.food.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
+      <div class="row"><input class="inp num-sm" data-fg="${i}" inputmode="decimal" value="${it.g ?? ''}" aria-label="Gram"><span class="muted">g</span><span class="grow mono right-t">${n ? `${fmtInt(n.kcal)} kkal · ${fmt1(n.p)} g protein` : (it.food ? 'isi gram' : `"${esc(it.name)}" belum ada di daftar`)}</span><button class="icon" data-fx="${i}" aria-label="Hapus baris">✕</button></div>
+    </div>`;
+  };
+  const draw = body => {
+    const valid = st.items.filter(it => it.food && it.g > 0);
+    const tot = valid.reduce((t, it) => { const n = nutrOf(it.food, it.g); return { kcal: t.kcal + n.kcal, p: t.p + n.p }; }, { kcal: 0, p: 0 });
+    body.innerHTML = `<h3>Catat makanan · ${esc(fmtDay(day))}</h3>
+      <div class="chips">${MEALS.map(m => `<button class="chip ${m === st.meal ? 'on' : ''}" data-ml="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+      <label class="lbl">Tulis makanan dan beratnya<textarea class="inp" id="fd-txt" rows="2" placeholder="mis. 100g nasi, 200g ayam, 2 butir telur">${esc(st.text)}</textarea></label>
+      <button class="btn wide" id="fd-parse">Hitung kalori</button>
+      ${recent.length ? `<p class="lbl">Sering dicatat</p><div class="chips">${recent.map((r, i) => `<button class="chip" data-rc="${i}">${esc(r.f.name)} ${fmtInt(r.g)} g</button>`).join('')}</div>` : ''}
+      <div id="fd-items">${st.items.map(itemHtml).join('')}</div>
+      ${st.items.length ? `<div class="ftot"><span>Total</span><b>${fmtInt(tot.kcal)} kkal</b><span class="muted">${fmt1(tot.p)} g protein</span></div>` : ''}
+      ${valid.length ? `<button class="btn primary wide big-btn" id="fd-save">Simpan ke ${esc(st.meal)}</button>` : ''}
+      <p class="muted small">${esc(FOOD_SOURCE)} Makanan yang tidak ada bisa ditambahkan lewat "Makanan sendiri".</p>`;
+  };
+  openSheet('', body => {
+    draw(body);
+    body.addEventListener('input', e => {
+      if (e.target.id === 'fd-txt') st.text = e.target.value;
+      if (e.target.dataset.fg !== undefined) {
+        const it = st.items[+e.target.dataset.fg]; const v = parseNum(e.target.value);
+        it.g = isNaN(v) ? null : v;
+        const row = e.target.closest('.fitem');
+        const n = it.food && it.g ? nutrOf(it.food, it.g) : null;
+        row.querySelector('.right-t').textContent = n ? `${fmtInt(n.kcal)} kkal · ${fmt1(n.p)} g protein` : 'isi gram';
+      }
+    });
+    body.addEventListener('change', e => {
+      if (e.target.dataset.fi !== undefined) { st.items[+e.target.dataset.fi].food = foodById(e.target.value); draw(body); }
+      if (e.target.dataset.fg !== undefined) draw(body);
+    });
+    body.addEventListener('click', async e => {
+      const ml = e.target.closest('[data-ml]'); if (ml) { st.meal = ml.dataset.ml; draw(body); return; }
+      const rc = e.target.closest('[data-rc]'); if (rc) { const r = recent[+rc.dataset.rc]; st.items.push({ text: r.f.name, name: r.f.name, food: r.f, g: r.g, cands: [] }); draw(body); return; }
+      const fx = e.target.closest('[data-fx]'); if (fx) { st.items.splice(+fx.dataset.fx, 1); draw(body); return; }
+      if (e.target.closest('#fd-parse')) {
+        const txt = body.querySelector('#fd-txt').value.trim();
+        if (!txt) { toast('Tulis dulu makanannya, mis. 100g nasi.'); return; }
+        st.items.push(...parseFoodText(txt)); st.text = ''; draw(body); return;
+      }
+      if (e.target.closest('#fd-save')) {
+        const entries = st.items.filter(it => it.food && it.g > 0).map(it => makeEntry(day, st.meal, it.food, it.g));
+        if (!entries.length) return;
+        await saveMany('meals', entries);
+        const k = entries.reduce((t, m) => t + m.kcal, 0), pr = entries.reduce((t, m) => t + m.p, 0);
+        await addToDaily(day, k, pr);
+        closeSheet(); toast(`${st.meal}: ${fmtInt(k)} kkal, ${fmtInt(pr)} g protein dicatat.`); render();
+      }
+    });
+  });
+}
+function mealEntrySheet(id) {
+  const m = db.meals.get(id); if (!m) return;
+  openSheet(`<h3>${esc(m.name)}</h3><p class="muted small">${esc(m.meal)} · ${esc(fmtDay(m.date))}</p>
+    <p class="lbl">Berat (gram)</p>
+    <div class="stepper"><button class="stp" data-st="-10">−10</button><input class="inp num" id="me-g" inputmode="decimal" value="${m.g}" aria-label="Gram"><button class="stp" data-st="10">+10</button></div>
+    <p class="muted" id="me-n">${fmtInt(m.kcal)} kkal · ${fmt1(m.p)} g protein</p>
+    <button class="btn primary wide big-btn" id="me-save">Simpan</button>
+    <button class="btn danger-link wide" id="me-del">Hapus dari catatan</button>`, body => {
+    const calc = g => { const f = m.foodId && foodById(m.foodId); if (f) return nutrOf(f, g); const k = g / m.g; return { kcal: Math.round(m.kcal * k), p: Math.round(m.p * k * 10) / 10, c: Math.round(m.c * k * 10) / 10, f: Math.round(m.f * k * 10) / 10 }; };
+    const inp = body.querySelector('#me-g');
+    const upd = () => { const g = parseNum(inp.value); if (g > 0) { const n = calc(g); body.querySelector('#me-n').textContent = `${fmtInt(n.kcal)} kkal · ${fmt1(n.p)} g protein`; } };
+    body.addEventListener('input', upd);
+    body.addEventListener('click', async e => {
+      const stp = e.target.closest('[data-st]');
+      if (stp) { const g = parseNum(inp.value) || 0; inp.value = Math.max(1, g + +stp.dataset.st); upd(); return; }
+      if (e.target.closest('#me-save')) {
+        const g = parseNum(inp.value);
+        if (!(g > 0 && g <= 5000)) { toast('Isi berat dalam gram, mis. 150.'); return; }
+        const n = calc(g);
+        await save('meals', { ...m, g: Math.round(g), ...n });
+        await addToDaily(m.date, n.kcal - m.kcal, n.p - m.p);
+        closeSheet(); toast('Catatan makanan diubah.'); render();
+      }
+      if (e.target.closest('#me-del')) {
+        await remove('meals', m.id);
+        await addToDaily(m.date, -m.kcal, -m.p);
+        closeSheet(); toast('Makanan dihapus dari catatan.'); render();
+      }
+    });
+  });
+}
+function customFoodSheet() {
+  const draw = body => {
+    const own = [...db.foods.values()].sort((a, b) => a.name.localeCompare(b.name));
+    body.innerHTML = `<h3>Makanan sendiri</h3>
+      <p class="muted small">Isi nilai per 100 g, biasanya ada di label kemasan.</p>
+      <label class="lbl">Nama<input class="inp" id="cf-name" placeholder="mis. Nasi bakar warung"></label>
+      <div class="grid2">
+        <label class="lbl">Kalori (kkal)<input class="inp" id="cf-k" inputmode="decimal"></label>
+        <label class="lbl">Protein (g)<input class="inp" id="cf-p" inputmode="decimal"></label>
+        <label class="lbl">Karbohidrat (g)<input class="inp" id="cf-c" inputmode="decimal"></label>
+        <label class="lbl">Lemak (g)<input class="inp" id="cf-f" inputmode="decimal"></label>
+      </div>
+      <button class="btn primary wide" id="cf-save">Simpan makanan</button>
+      ${own.map(f => `<div class="li"><span class="grow"><b>${esc(f.name)}</b><span class="muted small">${fmtInt(f.kcal)} kkal · ${fmt1(f.p)} g protein per 100 g</span></span><button class="icon" data-cfd="${f.id}" aria-label="Hapus ${esc(f.name)}">✕</button></div>`).join('')}`;
+  };
+  openSheet('', body => {
+    draw(body);
+    body.addEventListener('click', async e => {
+      if (e.target.closest('#cf-save')) {
+        const name = body.querySelector('#cf-name').value.trim();
+        const v = id => { const x = parseNum(body.querySelector(id).value); return isNaN(x) ? 0 : x; };
+        const kcal = parseNum(body.querySelector('#cf-k').value);
+        if (!name) { toast('Nama makanan belum diisi.'); return; }
+        if (isNaN(kcal) || kcal < 0 || kcal > 950) { toast('Isi kalori per 100 g, antara 0 dan 950.'); return; }
+        if ([...db.foods.values()].some(f => f.name.toLowerCase() === name.toLowerCase())) { toast('Nama itu sudah ada.'); return; }
+        await save('foods', { id: uid(), name, kcal, p: v('#cf-p'), c: v('#cf-c'), f: v('#cf-f'), unit: null });
+        toast('Makanan disimpan.'); draw(body);
+      }
+      const d = e.target.closest('[data-cfd]');
+      if (d) { const f = db.foods.get(d.dataset.cfd); if (await ask(`Hapus "${f.name}" dari daftar? Catatan yang sudah ada tetap tersimpan.`, 'Hapus', true)) { await remove('foods', f.id); draw(body); } }
+    });
+  });
+}
+function calcSheet() {
+  const pr = { age: '', sex: 'p', cm: '', act: 1.375, ...(db.settings.profile || {}) };
+  const bl = bwList(); const kg0 = bl.length ? bl[bl.length - 1].kg : '';
+  openSheet(`<h3>Kalkulator kebutuhan kalori</h3>
+    <div class="seg" id="cc-sex"><button data-sx="p" class="${pr.sex === 'p' ? 'on' : ''}">Pria</button><button data-sx="w" class="${pr.sex === 'w' ? 'on' : ''}">Wanita</button></div>
+    <div class="grid3">
+      <label class="lbl">Usia<input class="inp" id="cc-age" inputmode="numeric" value="${pr.age}" placeholder="tahun"></label>
+      <label class="lbl">Tinggi<input class="inp" id="cc-cm" inputmode="decimal" value="${pr.cm}" placeholder="cm"></label>
+      <label class="lbl">Berat<input class="inp" id="cc-kg" inputmode="decimal" value="${kg0}" placeholder="kg"></label>
+    </div>
+    <label class="lbl">Aktivitas<select class="inp" id="cc-act">${ACTIVITY.map(([v, n, d]) => `<option value="${v}" ${v == pr.act ? 'selected' : ''}>${esc(n)}: ${esc(d)}</option>`).join('')}</select></label>
+    <div id="cc-out"></div>
+    <p class="muted small">Perkiraan dengan rumus Mifflin-St Jeor. Kebutuhan tiap orang bisa berbeda. Untuk program makan, ikuti saran dokter atau ahli gizi.</p>`, body => {
+    let sex = pr.sex;
+    const val = id => parseNum(body.querySelector(id).value);
+    const run = async () => {
+      const inp = { age: val('#cc-age'), sex, cm: val('#cc-cm'), kg: val('#cc-kg'), act: Number(body.querySelector('#cc-act').value) };
+      const r = calorieNeeds(inp);
+      const out = body.querySelector('#cc-out');
+      if (!r) { out.innerHTML = '<p class="muted">Isi usia (15–90), tinggi, dan berat untuk melihat hasilnya.</p>'; return; }
+      await setSetting('profile', { age: inp.age, sex, cm: inp.cm, act: inp.act });
+      const tg = (db.settings.targets || {}).kcal;
+      out.innerHTML = `<div class="calc-res"><div><span class="muted small">Metabolisme basal (BMR)</span><b>${fmtInt(r.bmr)} kkal</b></div><div><span class="muted small">Total per hari (TDEE)</span><b>${fmtInt(r.tdee)} kkal</b></div></div>
+        ${r.options.map(o => `<div class="li"><span class="grow"><b>${fmtInt(o.kcal)} kkal</b><span class="muted small">${esc(o.label)}</span></span><button class="btn" data-tg="${o.kcal}">${tg === o.kcal ? 'Target ✓' : 'Jadikan target'}</button></div>`).join('')}`;
+    };
+    run();
+    body.addEventListener('input', run);
+    body.addEventListener('change', run);
+    body.addEventListener('click', async e => {
+      const sx = e.target.closest('[data-sx]');
+      if (sx) { sex = sx.dataset.sx; body.querySelectorAll('[data-sx]').forEach(b => b.classList.toggle('on', b === sx)); run(); return; }
+      const t = e.target.closest('[data-tg]');
+      if (t) { await setSetting('targets', { ...(db.settings.targets || {}), kcal: Number(t.dataset.tg) }); toast('Target kalori harian: ' + fmtInt(t.dataset.tg) + ' kkal.'); run(); render(); }
+    });
+  });
 }
 
 // ================= Panduan gerakan =================
@@ -635,6 +854,8 @@ function viewLainnya() {
   </section>
   <section class="card"><h2>Harian</h2>
     <button class="btn wide" data-a="editTargets">Atur target harian</button>
+    <button class="btn wide" data-a="calc">Kalkulator kalori</button>
+    <button class="btn wide" data-a="customFood">Makanan sendiri</button>
     <button class="btn wide" data-a="manageHabits">Atur kebiasaan</button>
   </section>
   <section class="card"><h2>Data</h2>
@@ -646,7 +867,7 @@ function viewLainnya() {
     <button class="btn danger-link wide" data-a="wipe">Hapus semua data</button>
   </section>
   <section class="card"><h2>Privasi</h2><p class="muted small">LiftLife tidak memakai akun, server, iklan, atau analitik. Aplikasi tidak mengirim data ke mana pun; ekspor hanya membuat file di HP-mu. Data bisa hilang kalau data browser atau aplikasi ini dihapus, jadi ekspor secara rutin.</p>
-  <p class="muted small">LiftLife versi 1.2 (Tahap 3)</p></section>`;
+  <p class="muted small">LiftLife versi 1.3</p></section>`;
 }
 
 // ================= Lembar: pilih gerakan =================
@@ -1109,6 +1330,10 @@ const A = {
   },
   manageHabits() { habitsSheet(); },
   editTargets() { targetsSheet(); },
+  addFood(d) { foodSheet(d.d || localDate()); },
+  editMeal(d) { mealEntrySheet(d.id); },
+  customFood() { customFoodSheet(); },
+  calc() { calcSheet(); },
   week(d) { ui.weekOff = Math.min(0, ui.weekOff + +d.d); render(); },
   body(d) { ui.body = d.v; render(); },
   bwRange(d) { ui.bwRange = +d.v; render(); },
@@ -1248,7 +1473,7 @@ async function handleImport(files) {
     p.fileName = f.name;
     plans.push(p);
   }
-  const order = ['gerakan', 'kebiasaan', 'template', 'set', 'berat', 'lingkar', 'harian'];
+  const order = ['gerakan', 'makanansendiri', 'kebiasaan', 'template', 'set', 'berat', 'lingkar', 'harian', 'makanan'];
   plans.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const ok = plans.filter(p => p.kind);
   const lines = plans.map(p => p.kind
