@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LiftLife</title>
+<meta name="description" content="Catatan angkat beban, berat badan, dan gaya hidup sehat. Semua data tersimpan di HP.">
+<meta name="theme-color" content="#121416">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LiftLife">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"><p class="muted center">Memuat…</p></main>
+
+<div id="restbar" hidden>
+  <div class="rest-p"><i id="rest-p"></i></div>
+  <span id="rest-t" class="mono">Istirahat</span>
+  <button id="rest-plus" class="btn">+15 dtk</button>
+  <button id="rest-skip" class="btn">Lewati</button>
+</div>
+
+<nav id="nav" aria-label="Menu utama">
+  <a href="#beranda" data-nav="beranda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Beranda</a>
+  <a href="#latihan" data-nav="latihan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h2V7h3v10H4v-3H2zM22 10h-2V7h-3v10h3v-3h2zM8 11h8v2H8z"/></svg>Latihan</a>
+  <a href="#riwayat" data-nav="riwayat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16v2H4zM6 10h3v7H6zM11 6h3v11h-3zM16 13h3v4h-3z"/></svg>Riwayat</a>
+  <a href="#tubuh" data-nav="tubuh"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M7 9h10l-1.5 5H14v7h-4v-7H8.5z"/></svg>Tubuh</a>
+  <a href="#lainnya" data-nav="lainnya"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>Lainnya</a>
+</nav>
+
+<div id="sheet" hidden>
+  <div id="sheet-bg"></div>
+  <div class="sheet-panel" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+<div id="dialog" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
