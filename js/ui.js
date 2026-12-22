@@ -106,3 +106,10 @@ export function fmtDur(ms) {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
 }
 export function monthLabel(ts) { const d = new Date(ts); return ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][d.getMonth()] + ' ' + d.getFullYear(); }
+
+// Grafik batang sederhana (HTML). items: [{ label, v }]
+export function barChart(items, { fmt = v => v, target = null, hl = -1 } = {}) {
+  const max = Math.max(target || 0, ...items.map(i => i.v || 0)) || 1;
+  const tl = target ? `<i class="bc-target" style="bottom:${(target / max * 100).toFixed(1)}%"></i>` : '';
+  return `<div class="bc">${tl}${items.map((it, i) => `<div class="bc-col ${i === hl ? 'hl' : ''}"><span class="bc-v">${it.v ? esc(fmt(it.v)) : ''}</span><span class="bc-bar"><i style="height:${((it.v || 0) / max * 100).toFixed(1)}%"></i></span><span class="bc-l">${esc(it.label)}</span></div>`).join('')}</div>`;
+}

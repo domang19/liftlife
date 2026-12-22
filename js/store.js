@@ -1,12 +1,13 @@
 // Penyimpanan: IndexedDB di HP, dengan salinan di memori untuk tampilan cepat.
 // Setiap perubahan langsung ditulis ke IndexedDB (write-through).
-import { SEED_EXERCISES, DEFAULT_SETTINGS } from './data.js';
+import { SEED_EXERCISES, SEED_VERSION, DEFAULT_SETTINGS } from './data.js';
 
 const DB_NAME = 'liftlife';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORES = {
   exercises: 'id', templates: 'id', workouts: 'id', sets: 'id',
-  bodyweight: 'date', measurements: 'id', settings: 'key'
+  bodyweight: 'date', measurements: 'id', settings: 'key',
+  daily: 'date', habits: 'id'
 };
 
 let dbPromise = null;
@@ -46,7 +47,8 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 // Salinan di memori
 export const db = {
   exercises: new Map(), templates: new Map(), workouts: new Map(), sets: new Map(),
-  bodyweight: new Map(), measurements: new Map(), settings: { ...DEFAULT_SETTINGS }
+  bodyweight: new Map(), measurements: new Map(), settings: { ...DEFAULT_SETTINGS },
+  daily: new Map(), habits: new Map()
 };
 
 export async function load() {
@@ -61,6 +63,12 @@ export async function load() {
   if (!db.settings.seeded) {
     await saveMany('exercises', SEED_EXERCISES.filter(e => !db.exercises.has(e.id)));
     await setSetting('seeded', true);
+    await setSetting('seedVersion', SEED_VERSION);
+  } else if ((db.settings.seedVersion || 1) < SEED_VERSION) {
+    // tambahkan gerakan bawaan versi baru tanpa mengubah yang sudah ada
+    const cur = db.settings.seedVersion || 1;
+    await saveMany('exercises', SEED_EXERCISES.filter(e => e.seedVer > cur && !db.exercises.has(e.id)));
+    await setSetting('seedVersion', SEED_VERSION);
   }
 }
 
@@ -104,6 +112,8 @@ export const setsOf = workoutId => [...db.sets.values()].filter(s => s.workoutId
 export const activeWorkout = () => [...db.workouts.values()].find(w => !w.end) || null;
 export const finishedWorkouts = () => [...db.workouts.values()].filter(w => w.end)
   .sort((a, b) => b.start - a.start);
+export const habitList = () => [...db.habits.values()].sort((a, b) => (a.order || 0) - (b.order || 0));
+export const dayLog = date => db.daily.get(date) || { date, habits: {} };
 export const bwList = () => [...db.bodyweight.values()].sort((a, b) => a.date < b.date ? -1 : 1);
 export function bwOn(ts) {
   // berat badan terakhir pada atau sebelum waktu ts

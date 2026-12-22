@@ -90,9 +90,18 @@ export const FILES = {
       return out;
     }
   },
+  harian: {
+    file: 'liftlife-harian.csv', label: 'Catatan harian', header: ['tanggal', 'tidur_jam', 'air_ml', 'protein_g', 'kalori_kkal', 'langkah', 'kebiasaan'],
+    rows: () => [...db.daily.values()].sort((a, b) => a.date < b.date ? -1 : 1).map(d => [d.date, d.sleepH ?? '', d.waterMl ?? '', d.proteinG ?? '', d.kcal ?? '', d.steps ?? '',
+      Object.keys(d.habits || {}).map(id => db.habits.get(id)?.name).filter(Boolean).join(';')])
+  },
+  kebiasaan: {
+    file: 'liftlife-kebiasaan.csv', label: 'Kebiasaan', header: ['nama_kebiasaan', 'aktif', 'urutan'],
+    rows: () => [...db.habits.values()].sort((a, b) => (a.order || 0) - (b.order || 0)).map(h => [h.name, h.active === false ? 0 : 1, h.order || 0])
+  },
   gerakan: {
-    file: 'liftlife-gerakan.csv', label: 'Daftar gerakan', header: ['nama', 'otot_utama', 'otot_pendukung', 'jenis', 'istirahat_detik', 'kustom', 'diarsipkan'],
-    rows: () => [...db.exercises.values()].map(e => [e.name, e.primary, (e.secondary || []).join(';'), e.type, e.rest, e.custom ? 1 : 0, e.archived ? 1 : 0])
+    file: 'liftlife-gerakan.csv', label: 'Daftar gerakan', header: ['nama', 'otot_utama', 'otot_pendukung', 'jenis', 'istirahat_detik', 'kustom', 'diarsipkan', 'catatan_cara_gerak'],
+    rows: () => [...db.exercises.values()].map(e => [e.name, e.primary, (e.secondary || []).join(';'), e.type, e.rest, e.custom ? 1 : 0, e.archived ? 1 : 0, e.howto || ''])
   }
 };
 
@@ -108,6 +117,8 @@ export function detectKind(header) {
   if (has('tanggal', 'bagian', 'cm')) return 'lingkar';
   if (has('template', 'gerakan', 'jumlah_set')) return 'template';
   if (has('nama', 'otot_utama', 'jenis')) return 'gerakan';
+  if (has('tanggal', 'air_ml', 'langkah')) return 'harian';
+  if (has('nama_kebiasaan', 'aktif')) return 'kebiasaan';
   return null;
 }
 
@@ -173,10 +184,58 @@ export function planImport(text) {
         id: uid(), name: r.nama, primary: MUSCLES.includes(r.otot_utama) ? r.otot_utama : 'Lainnya',
         secondary: (r.otot_pendukung || '').split(';').map(x => x.trim()).filter(x => MUSCLES.includes(x)),
         type: ['beban', 'bb', 'bantu', 'durasi'].includes(r.jenis) ? r.jenis : 'beban',
-        rest: num(r.istirahat_detik) || db.settings.rest, custom: true, archived: r.diarsipkan === '1'
+        rest: num(r.istirahat_detik) || db.settings.rest, custom: true, archived: r.diarsipkan === '1', howto: r.catatan_cara_gerak || ''
       });
     }
     plan.apply = () => saveMany('exercises', puts);
+  }
+
+  if (kind === 'kebiasaan') {
+    const puts = []; let order = db.habits.size;
+    for (const r of rows) {
+      if (!r.nama_kebiasaan) { plan.bad++; continue; }
+      if ([...db.habits.values()].some(h => h.name.toLowerCase() === r.nama_kebiasaan.toLowerCase())) { plan.skip++; continue; }
+      plan.add++; puts.push({ id: uid(), name: r.nama_kebiasaan, active: r.aktif !== '0', order: order++ });
+    }
+    plan.apply = () => saveMany('habits', puts);
+  }
+
+  if (kind === 'harian') {
+    const KEYS = [['tidur_jam', 'sleepH'], ['air_ml', 'waterMl'], ['protein_g', 'proteinG'], ['kalori_kkal', 'kcal'], ['langkah', 'steps']];
+    const hName = id => (db.habits.get(id)?.name || '').toLowerCase();
+    const items = [];
+    for (const r of rows) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.tanggal)) { plan.bad++; continue; }
+      const vals = {};
+      for (const [col, k] of KEYS) { const v = num(r[col]); if (v !== null && v >= 0) vals[k] = v; }
+      const names = [...new Set((r.kebiasaan || '').split(';').map(x => x.trim()).filter(Boolean))];
+      const cur = db.daily.get(r.tanggal);
+      if (cur) {
+        const curNames = Object.keys(cur.habits || {}).filter(id => cur.habits[id]).map(hName).filter(Boolean).sort();
+        const same = KEYS.every(([, k]) => (cur[k] ?? null) === (vals[k] ?? null)) && JSON.stringify(curNames) === JSON.stringify(names.map(n => n.toLowerCase()).sort());
+        if (same) { plan.skip++; continue; }
+      }
+      cur ? plan.update++ : plan.add++;
+      items.push({ date: r.tanggal, vals, names });
+    }
+    // Nama kebiasaan dicocokkan saat impor dijalankan, supaya kebiasaan dari file kebiasaan tidak terduplikasi.
+    plan.apply = async () => {
+      const newH = {};
+      const habitId = name => {
+        const n = name.toLowerCase();
+        for (const h of db.habits.values()) if (h.name.toLowerCase() === n) return h.id;
+        if (!newH[n]) newH[n] = { id: uid(), name, active: true, order: db.habits.size + Object.keys(newH).length };
+        return newH[n].id;
+      };
+      const puts = items.map(({ date, vals, names }) => {
+        const cur = db.daily.get(date) || { date, habits: {} };
+        const habits = { ...(cur.habits || {}) };
+        for (const nm of names) habits[habitId(nm)] = true;
+        return { ...cur, ...vals, habits };
+      });
+      await saveMany('habits', Object.values(newH));
+      await saveMany('daily', puts);
+    };
   }
 
   if (kind === 'template') {

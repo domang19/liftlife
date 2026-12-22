@@ -1,20 +1,22 @@
 // LiftLife: tampilan dan alur aplikasi.
 import {
   db, load, save, saveMany, remove, removeMany, setSetting, wipeAll, uid, exercise, setsOf,
-  activeWorkout, finishedWorkouts, bwList, localDate, requestPersist
+  activeWorkout, finishedWorkouts, bwList, localDate, requestPersist, habitList, dayLog
 } from './store.js';
-import { MUSCLES, TYPES } from './data.js';
+import { MUSCLES, TYPES, isCal } from './data.js';
+import { GUIDES, youtubeLink } from './guides.js';
+import { figureSvg, animate } from './figure.js';
 import {
   e1rm, loadOf, workoutBw, setE1rm, prsFor, newRecords, avg7, weekStart, WEEK, muscleWeek,
-  workoutStats, fmtKg, fmt1, fmtInt, parseNum, historySets
+  workoutStats, fmtKg, fmt1, fmtInt, parseNum, historySets, METRICS, addDays, streak, weekSummary
 } from './calc.js';
 import { FILES, buildFile, planImport, markExported, fmtDateTime } from './csv.js';
 import {
   esc, $, toast, openSheet, closeSheet, ask, lineChart, download, fmtDate, fmtDay, fmtShort,
-  fmtTime, fmtDur, monthLabel
+  fmtTime, fmtDur, monthLabel, barChart
 } from './ui.js';
 
-const ui = { hist: 'latihan', body: 'berat', weekOff: 0, bwRange: 90, picker: { q: '', m: '' } };
+const ui = { hist: 'latihan', body: 'berat', weekOff: 0, dashOff: 0, bwRange: 90, picker: { q: '', m: '' }, gq: '', gm: '', chart: 'berat', chartRange: 90 };
 const app = $('#app');
 const KIND_LABEL = { pemanasan: 'P', drop: 'D', gagal: 'G' };
 const KIND_NAME = { biasa: 'Biasa', pemanasan: 'Pemanasan', drop: 'Drop set', gagal: 'Sampai gagal' };
@@ -27,9 +29,10 @@ function parseHash() {
 }
 export function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 
+let stopAnim = null;
 function render() {
   const { view, arg, arg2 } = parseHash();
-  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'lainnya', tpl: 'latihan' }[view] || 'beranda';
+  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan' }[view] || 'beranda';
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   let html;
   try {
@@ -41,13 +44,18 @@ function render() {
       case 'w': html = viewWorkout(arg, arg2); break;
       case 'ex': html = viewExercise(arg); break;
       case 'tpl': html = viewTemplate(arg); break;
+      case 'harian': html = viewHarian(arg); break;
+      case 'panduan': html = viewPanduan(); break;
       default: html = viewBeranda();
     }
   } catch (err) {
     console.error(err);
     html = `<section class="card"><p>Terjadi kesalahan saat menampilkan halaman ini.</p><p class="muted small">${esc(err.message)}</p></section>`;
   }
+  if (stopAnim) { stopAnim(); stopAnim = null; }
   app.innerHTML = html;
+  const fig = $('#fig-anim');
+  if (fig && !matchMedia('(prefers-reduced-motion: reduce)').matches) stopAnim = animate(fig, fig.dataset.p, { noProps: fig.dataset.np === '1' });
   const ps = $('#persist-st');
   if (ps && persistTxt) ps.textContent = persistTxt;
   tick();
@@ -56,35 +64,59 @@ function render() {
 // ================= Beranda =================
 function viewBeranda() {
   const aw = activeWorkout();
-  const ws = weekStart();
-  const thisWeek = finishedWorkouts().filter(w => w.start >= ws);
-  let sets = 0, vol = 0;
-  for (const w of thisWeek) { const st = workoutStats(w, setsOf(w.id)); sets += st.n; vol += st.vol; }
   const bl = bwList();
   const last = bl[bl.length - 1];
   const a7 = avg7(localDate(), bl);
   const tpls = [...db.templates.values()].sort((a, b) => (a.order || 0) - (b.order || 0));
   const firstTs = Math.min(Infinity, ...[...db.workouts.values()].map(w => w.start), ...[...db.bodyweight.keys()].map(d => new Date(d + 'T12:00:00').getTime()));
   const since = Math.max(db.settings.lastExport || 0, isFinite(firstTs) ? firstTs : Date.now());
-  const needBackup = (db.sets.size || db.bodyweight.size) && Date.now() - since > 7 * 864e5;
+  const needBackup = (db.sets.size || db.bodyweight.size || db.daily.size) && Date.now() - since > 7 * 864e5;
+  const today = dayLog(localDate());
+  const tg = db.settings.targets || {};
   return `
-  <header class="top"><h1>LiftLife</h1><span class="muted">${esc(fmtDate(Date.now()))}</span></header>
+  <header class="top"><h1>LiftLife</h1><span class="muted">${esc(fmtDate(Date.now()))}</span><a class="icon" href="#lainnya" aria-label="Lainnya dan pengaturan">⚙</a></header>
   ${aw ? `<a class="banner" href="#latihan"><b>Latihan sedang berjalan</b><span>${esc(aw.name)} · <span id="elapsed" data-start="${aw.start}">${fmtDur(Date.now() - aw.start)}</span></span><span class="go">Lanjutkan</span></a>` : ''}
   ${needBackup ? `<a class="banner soft" href="#lainnya"><b>Cadangkan datamu</b><span>${db.settings.lastExport ? 'Ekspor CSV terakhir lebih dari 7 hari lalu.' : 'Datamu belum pernah diekspor.'}</span><span class="go">Ekspor</span></a>` : ''}
-  <section class="card">
-    <h2>Minggu ini</h2>
-    <div class="stats"><div><b>${thisWeek.length}</b><span>latihan</span></div><div><b>${sets}</b><span>set</span></div><div><b>${fmtInt(vol)}</b><span>kg volume</span></div></div>
-  </section>
-  <section class="card">
-    <h2>Berat badan</h2>
-    <p class="big">${last ? fmtKg(last.kg) + ' kg' : '–'} <span class="muted small">${last ? esc(fmtDay(last.date)) : 'belum ada catatan'}</span></p>
-    <p class="muted">Rata-rata 7 hari: <b>${a7 ? fmt1(a7) + ' kg' : 'butuh 3 catatan'}</b></p>
-    <form class="row" data-form="bwQuick"><input id="bwq" class="inp" inputmode="decimal" placeholder="Berat hari ini (kg)" aria-label="Berat hari ini dalam kg"><button class="btn primary">Simpan</button></form>
-  </section>
   <section class="card">
     <h2>Mulai latihan</h2>
     ${tpls.length ? tpls.map(t => `<div class="li"><div><b>${esc(t.name)}</b><span class="muted small">${t.items.length} gerakan${lastUsed(t.id)}</span></div><button class="btn" data-a="startTpl" data-id="${t.id}">Mulai</button></div>`).join('') : '<p class="muted">Belum ada template. Buat di menu Latihan, atau simpan latihan selesai sebagai template.</p>'}
     <button class="btn primary wide" data-a="startEmpty">Mulai latihan kosong</button>
+  </section>
+  <section class="card">
+    <h2>Hari ini</h2>
+    <div class="quick">
+      <div><span class="muted small">Air</span><b>${fmtInt(today.waterMl || 0)}${tg.waterMl ? ' / ' + fmtInt(tg.waterMl) : ''} ml</b><button class="btn" data-a="addMetric" data-k="waterMl" data-v="250">+250 ml</button></div>
+      <div><span class="muted small">Berat badan</span><b>${last ? fmtKg(last.kg) + ' kg' : '–'}</b><span class="muted small">${a7 ? 'rata-rata 7 hari ' + fmt1(a7) : 'rata-rata 7 hari butuh 3 catatan'}</span></div>
+    </div>
+    <form class="row" data-form="bwQuick"><input id="bwq" class="inp" inputmode="decimal" placeholder="Berat hari ini (kg)" aria-label="Berat hari ini dalam kg"><button class="btn primary">Simpan</button></form>
+    <a class="btn wide" href="#harian">Catat tidur, protein, kalori, langkah, kebiasaan</a>
+  </section>
+  ${dashboard()}`;
+}
+
+function dashboard() {
+  const from = weekStart() + ui.dashOff * WEEK;
+  const cur = weekSummary(from), prev = weekSummary(from - WEEK);
+  const tg = db.settings.targets || {};
+  const diff = (a, b, f, unit = '') => (a === null || b === null || b === undefined) ? '' : `<span class="delta">${a - b > 0 ? '+' : ''}${f(a - b)}${unit} dari minggu lalu</span>`;
+  const todayIdx = cur.days.indexOf(localDate());
+  const dayL = ['S', 'S', 'R', 'K', 'J', 'S', 'M'];
+  const mcard = k => {
+    const m = METRICS[k], c = cur.metrics[k], p = prev.metrics[k];
+    const f = k === 'sleepH' ? fmt1 : fmtInt;
+    return `<div class="dcard"><span class="muted small">${m.label} · rata-rata</span><b>${c.avg === null ? '–' : f(c.avg) + ' ' + m.unit}</b>${diff(c.avg, p.avg, f)}
+      ${barChart(c.perDay.map((v, i) => ({ label: dayL[i], v })), { fmt: v => k === 'steps' ? fmtInt(v / 1000) + 'rb' : k === 'waterMl' ? fmt1(v / 1000) + 'L' : f(v), target: tg[k] || null, hl: todayIdx })}</div>`;
+  };
+  return `<section class="card">
+    <div class="weeknav"><button class="icon" data-a="dash" data-d="-1" aria-label="Minggu sebelumnya">‹</button><h2 class="m0">Minggu ${esc(fmtShort(from))} – ${esc(fmtShort(from + WEEK - 1))}</h2><button class="icon" data-a="dash" data-d="1" ${ui.dashOff >= 0 ? 'disabled' : ''} aria-label="Minggu berikutnya">›</button></div>
+    <div class="stats"><div><b>${cur.workouts}</b><span>latihan</span></div><div><b>${cur.sets}</b><span>set</span></div><div><b>${fmtInt(cur.vol)}</b><span>kg volume</span></div></div>
+    <p class="small muted">${prev.workouts || prev.vol ? `Minggu lalu: ${prev.workouts} latihan, ${fmtInt(prev.vol)} kg.` : ''}</p>
+    <div class="dgrid">
+      <div class="dcard"><span class="muted small">Berat badan · rata-rata</span><b>${cur.bwAvg ? fmt1(cur.bwAvg) + ' kg' : '–'}</b>${diff(cur.bwAvg, prev.bwAvg, fmt1, ' kg')}</div>
+      <div class="dcard"><span class="muted small">Kebiasaan tercapai</span><b>${cur.habitPct === null ? '–' : Math.round(cur.habitPct * 100) + '%'}</b><span class="delta">${cur.hTotal ? cur.hDone + ' dari ' + cur.hTotal : 'atur kebiasaan di Harian'}</span></div>
+      ${['sleepH', 'waterMl', 'proteinG', 'kcal', 'steps'].map(mcard).join('')}
+    </div>
+    <a class="btn wide" href="#riwayat" data-a="hist" data-v="grafik">Lihat grafik progres</a>
   </section>`;
 }
 function lastUsed(tplId) {
@@ -258,8 +290,8 @@ async function startWorkout(tpl) {
 
 // ================= Riwayat =================
 function viewRiwayat() {
-  const seg = ['latihan', 'gerakan', 'otot'];
-  const names = { latihan: 'Latihan', gerakan: 'Gerakan', otot: 'Otot' };
+  const seg = ['latihan', 'gerakan', 'otot', 'grafik'];
+  const names = { latihan: 'Latihan', gerakan: 'Gerakan', otot: 'Otot', grafik: 'Grafik' };
   let body = '';
   if (ui.hist === 'latihan') {
     const ws = finishedWorkouts();
@@ -280,6 +312,8 @@ function viewRiwayat() {
       const best = ex.type === 'durasi' ? (pr.dur ? pr.dur.v + ' detik' : '–') : (pr.e1 ? '1RM est. ' + fmt1(pr.e1.v) + ' kg' : '–');
       return `<a class="li card tight" href="#ex/${ex.id}"><div class="grow"><b>${esc(ex.name)}</b><span class="muted small">${esc(ex.primary)} · ${used.get(ex.id)} set</span></div><span class="small">${esc(best)}</span></a>`;
     }).join('') || '<p class="muted center">Belum ada gerakan yang dicatat.</p>';
+  } else if (ui.hist === 'grafik') {
+    body = viewGrafik();
   } else {
     const from = weekStart() + ui.weekOff * WEEK, to = from + WEEK;
     const m = muscleWeek(from, to);
@@ -292,6 +326,51 @@ function viewRiwayat() {
   return `<header class="top"><h1>Riwayat</h1></header>
   <div class="seg">${seg.map(s => `<button class="${ui.hist === s ? 'on' : ''}" data-a="hist" data-v="${s}">${names[s]}</button>`).join('')}</div>
   ${body}`;
+}
+
+function viewGrafik() {
+  const used = [...new Set([...db.sets.values()].filter(x => x.done).map(x => x.exId))].map(id => exercise(id)).filter(e => e && e.type !== 'durasi').sort((a, b) => a.name.localeCompare(b.name));
+  const sites = [...new Set([...db.measurements.values()].map(m => m.site))];
+  const opts = [['berat', 'Berat badan'], ...sites.map(x => ['lingkar:' + x, 'Lingkar ' + x]), ['volume', 'Volume mingguan'], ...used.map(e => ['1rm:' + e.id, '1RM ' + e.name]),
+    ...Object.entries(METRICS).map(([k, m]) => [k, m.label]), ['kebiasaan', 'Kebiasaan mingguan']];
+  if (!opts.some(o => o[0] === ui.chart)) ui.chart = 'berat';
+  const since = localDate(Date.now() - ui.chartRange * 864e5);
+  const toX = d => new Date(d + 'T12:00:00').getTime();
+  const c = ui.chart;
+  let chart = '';
+  if (c === 'berat') {
+    const bl = bwList(); const r = bl.filter(e => e.date >= since);
+    chart = lineChart([{ pts: r.map(e => ({ x: toX(e.date), y: e.kg })), cls: 'dots' }, { pts: r.map(e => ({ x: toX(e.date), y: avg7(e.date, bl) })).filter(p => p.y), cls: 'avg' }], { yFmt: v => fmt1(v), xFmt: fmtShort })
+      + '<p class="muted small"><span class="key dot"></span> catatan <span class="key avg"></span> rata-rata 7 hari</p>';
+  } else if (c.startsWith('lingkar:')) {
+    const site = c.slice(8);
+    const r = [...db.measurements.values()].filter(m => m.site === site && m.date >= since).sort((a, b) => a.date < b.date ? -1 : 1);
+    chart = lineChart([{ pts: r.map(m => ({ x: toX(m.date), y: m.cm })), cls: 'line' }, { pts: r.map(m => ({ x: toX(m.date), y: m.cm })), cls: 'dots' }], { yFmt: v => fmt1(v), xFmt: fmtShort });
+  } else if (c.startsWith('1rm:')) {
+    const id = c.slice(4), ex = exercise(id); const per = new Map();
+    for (const { s: st, w } of historySets(id)) { if (localDate(w.start) < since) continue; const v = setE1rm(st, ex, workoutBw(w)); if (v && (!per.get(w.id) || v > per.get(w.id).y)) per.set(w.id, { x: w.start, y: v }); }
+    const pts = [...per.values()].sort((a, b) => a.x - b.x);
+    chart = lineChart([{ pts, cls: 'line' }, { pts, cls: 'dots' }], { yFmt: v => fmtKg(Math.round(v)), xFmt: fmtShort });
+  } else if (c === 'volume' || c === 'kebiasaan') {
+    const n = Math.max(4, Math.min(26, Math.round(ui.chartRange / 7)));
+    const items = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const f = weekStart() - i * WEEK; const sm = weekSummary(f);
+      items.push({ label: fmtShort(f).split(' ')[0], v: c === 'volume' ? sm.vol : (sm.habitPct === null ? 0 : Math.round(sm.habitPct * 100)) });
+    }
+    chart = barChart(items, { fmt: v => c === 'volume' ? (v >= 1000 ? fmt1(v / 1000) + 'rb' : fmtInt(v)) : v + '%', hl: items.length - 1 })
+      + `<p class="muted small">${c === 'volume' ? 'Volume per minggu dalam kg, set pemanasan tidak dihitung.' : 'Persen kebiasaan yang dicentang per minggu.'} Label = tanggal Senin.</p>`;
+  } else {
+    const r = [...db.daily.values()].filter(d => d.date >= since && d[c] !== undefined && d[c] !== null).sort((a, b) => a.date < b.date ? -1 : 1);
+    const tg = (db.settings.targets || {})[c];
+    const pts = r.map(d => ({ x: toX(d.date), y: d[c] }));
+    const tpts = tg && pts.length ? [{ x: pts[0].x, y: tg }, { x: pts[pts.length - 1].x, y: tg }] : [];
+    chart = lineChart([{ pts: tpts, cls: 'tgt' }, { pts, cls: 'line' }, { pts, cls: 'dots' }], { yFmt: v => c === 'sleepH' ? fmt1(v) : fmtInt(v), xFmt: fmtShort }) + (tg ? '<p class="muted small">Garis putus-putus = targetmu.</p>' : '');
+  }
+  return `<section class="card">
+    <label class="lbl">Tampilkan<select class="inp" data-ch="chart">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === c ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <div class="seg sm">${[30, 90, 365].map(r => `<button class="${ui.chartRange === r ? 'on' : ''}" data-a="chartRange" data-v="${r}">${r === 365 ? '1 tahun' : r + ' hari'}</button>`).join('')}</div>
+    ${chart}</section>`;
 }
 
 function viewWorkout(id, mode) {
@@ -342,6 +421,7 @@ function viewExercise(id) {
   byW.reverse();
   return `<header class="top"><a class="back" href="javascript:history.back()" aria-label="Kembali">‹</a><h1>${esc(ex.name)}</h1><button class="icon" data-a="editEx" data-id="${ex.id}" aria-label="Ubah gerakan">✎</button></header>
   <section class="card"><p class="muted">${esc(TYPES[ex.type])}<br>Otot utama: <b>${esc(ex.primary)}</b>${ex.secondary?.length ? ' · pendukung: ' + esc(ex.secondary.join(', ')) : ''}<br>Istirahat: ${ex.rest} detik</p></section>
+  ${guideSection(ex)}
   <section class="card"><h2>Rekor pribadi</h2>
     ${isDur ? prLine('Durasi terlama', pr.dur, p => p.v + ' detik') : `
     ${prLine('Beban terberat', pr.load, p => fmtKg(p.v) + ' kg × ' + p.s.reps)}
@@ -411,11 +491,69 @@ function viewTubuh() {
   </section>`;
 }
 
+// ================= Harian (Tahap 2) =================
+function viewHarian(arg) {
+  const today = localDate();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(arg) && arg <= today ? arg : today;
+  const log = dayLog(day);
+  const tg = db.settings.targets || {};
+  const habits = habitList().filter(h => h.active !== false);
+  const row = k => {
+    const m = METRICS[k], v = log[k];
+    const f = k === 'sleepH' ? fmt1 : fmtInt;
+    const pct = tg[k] && v ? Math.min(100, v / tg[k] * 100) : 0;
+    return `<div class="mrow">
+      <button class="mval" data-a="editMetric" data-k="${k}" data-d="${day}"><span class="muted small">${m.label}</span><b>${v === undefined || v === null ? '–' : f(v)} <small>${m.unit}</small></b>${tg[k] ? `<span class="muted small">target ${f(tg[k])}</span>` : ''}</button>
+      ${m.quick.map(q => `<button class="btn" data-a="addMetric" data-k="${k}" data-v="${q}" data-d="${day}">+${fmtInt(q)}</button>`).join('')}
+      ${tg[k] ? `<span class="pbar"><i style="width:${pct.toFixed(0)}%"></i></span>` : ''}
+    </div>`;
+  };
+  return `<header class="top"><h1>Harian</h1></header>
+  <div class="weeknav"><a class="icon" href="#harian/${addDays(day, -1)}" aria-label="Hari sebelumnya">‹</a><b>${day === today ? 'Hari ini, ' : ''}${esc(fmtDay(day))}</b>${day < today ? `<a class="icon" href="#harian/${addDays(day, 1)}" aria-label="Hari berikutnya">›</a>` : '<span class="icon"></span>'}</div>
+  <section class="card">${['waterMl', 'sleepH', 'proteinG', 'kcal', 'steps'].map(row).join('')}
+    <button class="btn ghost wide" data-a="editTargets">Atur target harian</button>
+  </section>
+  <section class="card"><h2>Kebiasaan</h2>
+    ${habits.map(h => { const on = !!(log.habits || {})[h.id]; const st = streak(h.id, today); return `<button class="habit ${on ? 'on' : ''}" data-a="toggleHabit" data-id="${h.id}" data-d="${day}" aria-pressed="${on}"><span class="hk">✓</span><span class="grow">${esc(h.name)}</span><span class="muted small">${st ? st + ' hari beruntun' : ''}</span></button>`; }).join('') || '<p class="muted">Belum ada kebiasaan. Tambahkan yang ingin kamu jaga, misalnya peregangan 10 menit.</p>'}
+    <button class="btn ghost wide" data-a="manageHabits">Atur kebiasaan</button>
+  </section>
+  <p class="muted small center">LiftLife hanya mencatat. Untuk target makan atau berat badan, ikuti saran dokter atau ahli gizi.</p>`;
+}
+
+// ================= Panduan gerakan =================
+function viewPanduan() {
+  const q = ui.gq.toLowerCase(), m = ui.gm;
+  const list = [...db.exercises.values()].filter(e => !e.archived && (!q || e.name.toLowerCase().includes(q)) && (!m || (m === 'cal' ? isCal(e) : e.primary === m)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return `<header class="top"><a class="back" href="javascript:history.back()" aria-label="Kembali">‹</a><h1>Panduan gerakan</h1></header>
+  <input class="inp" data-ch="gq" placeholder="Cari gerakan" value="${esc(ui.gq)}" aria-label="Cari gerakan">
+  <div class="chips scroll">${[['', 'Semua'], ['cal', 'Kalistenik'], ...MUSCLES.filter(x => x !== 'Lainnya').map(x => [x, x])].map(([v, l]) => `<button class="chip ${m === v ? 'on' : ''}" data-a="gm" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>
+  <section class="card tight">${list.map(e => { const g = GUIDES[e.id]; return `<a class="li" href="#ex/${e.id}">${g ? `<span class="thumb">${figureSvg(g[0], 1, 'sm', { noProps: g[3] === 1 })}</span>` : '<span class="thumb"></span>'}<div class="grow"><b>${esc(e.name)}</b><span class="muted small">${esc(e.primary)}${isCal(e) ? ' · kalistenik' : ''}${e.custom ? ' · kustom' : ''}</span></div></a>`; }).join('') || '<p class="muted">Tidak ada yang cocok.</p>'}</section>`;
+}
+
+function guideSection(ex) {
+  const g = GUIDES[ex.id];
+  const yt = `<a class="btn wide" href="${esc(youtubeLink(ex.name))}" target="_blank" rel="noopener">Cari video contoh di YouTube (butuh internet)</a>`;
+  if (!g) {
+    return `<section class="card"><h2>Cara melakukan</h2>${ex.howto ? `<p class="pre">${esc(ex.howto)}</p>` : '<p class="muted">Belum ada panduan untuk gerakan ini. Kamu bisa menulis catatan cara gerak lewat tombol ubah (✎).</p>'}${yt}</section>`;
+  }
+  const [pat, steps, avoid, np] = g;
+  const o = { noProps: np === 1 };
+  return `<section class="card"><h2>Cara melakukan</h2>
+    <div class="fig-main" id="fig-anim" data-p="${pat}" data-np="${np === 1 ? 1 : 0}">${figureSvg(pat, 0, 'lg', o)}</div>
+    <div class="fig-pair"><figure>${figureSvg(pat, 0, '', o)}<figcaption>Posisi awal</figcaption></figure><figure>${figureSvg(pat, 1, '', o)}<figcaption>Posisi akhir</figcaption></figure></div>
+    <ol class="steps">${steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+    ${avoid.length ? `<p class="lbl">Hindari</p><ul class="avoid">${avoid.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${ex.howto ? `<p class="lbl">Catatanmu</p><p class="pre">${esc(ex.howto)}</p>` : ''}
+    <p class="muted small">Animasi ini gambaran umum. Kalau terasa nyeri, hentikan dan tanyakan pelatih.</p>
+    ${yt}</section>`;
+}
+
 // ================= Lainnya =================
 function viewLainnya() {
   const s = db.settings;
   const opt = (vals, cur, fmt = v => v) => vals.map(v => `<option value="${v}" ${v == cur ? 'selected' : ''}>${esc(fmt(v))}</option>`).join('');
-  return `<header class="top"><h1>Lainnya</h1></header>
+  return `<header class="top"><a class="back" href="#beranda" aria-label="Kembali">‹</a><h1>Lainnya</h1></header>
   <section class="card"><h2>Tampilan</h2>
     <div class="seg">${[['auto', 'Ikut HP'], ['light', 'Terang'], ['dark', 'Gelap']].map(([v, l]) => `<button class="${s.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
   </section>
@@ -423,6 +561,11 @@ function viewLainnya() {
     <label class="lbl">Kenaikan beban per ketukan<select class="inp" data-ch="setStep">${opt([0.5, 1, 1.25, 2, 2.5, 5], s.step, v => fmtKg(v) + ' kg')}</select></label>
     <label class="lbl">Istirahat bawaan gerakan baru<select class="inp" data-ch="setRest">${opt([30, 45, 60, 75, 90, 120, 150, 180, 240, 300], s.rest, v => fmtDur(v * 1000))}</select></label>
     <button class="btn wide" data-a="manageEx">Kelola daftar gerakan</button>
+    <a class="btn wide" href="#panduan">Panduan gerakan</a>
+  </section>
+  <section class="card"><h2>Harian</h2>
+    <button class="btn wide" data-a="editTargets">Atur target harian</button>
+    <button class="btn wide" data-a="manageHabits">Atur kebiasaan</button>
   </section>
   <section class="card"><h2>Data</h2>
     <p class="muted small">Semua data hanya tersimpan di HP ini. Ekspor terakhir: ${s.lastExport ? esc(fmtDate(s.lastExport)) : 'belum pernah'}.</p>
@@ -433,20 +576,20 @@ function viewLainnya() {
     <button class="btn danger-link wide" data-a="wipe">Hapus semua data</button>
   </section>
   <section class="card"><h2>Privasi</h2><p class="muted small">LiftLife tidak memakai akun, server, iklan, atau analitik. Aplikasi tidak mengirim data ke mana pun; ekspor hanya membuat file di HP-mu. Data bisa hilang kalau data browser atau aplikasi ini dihapus, jadi ekspor secara rutin.</p>
-  <p class="muted small">LiftLife versi 1.0 (Tahap 1)</p></section>`;
+  <p class="muted small">LiftLife versi 1.1 (Tahap 2)</p></section>`;
 }
 
 // ================= Lembar: pilih gerakan =================
 function pickExercise(onPick) {
   const draw = body => {
     const q = ui.picker.q.toLowerCase(), m = ui.picker.m;
-    const list = [...db.exercises.values()].filter(e => !e.archived && (!q || e.name.toLowerCase().includes(q)) && (!m || e.primary === m || (e.secondary || []).includes(m)))
+    const list = [...db.exercises.values()].filter(e => !e.archived && (!q || e.name.toLowerCase().includes(q)) && (!m || (m === 'cal' ? isCal(e) : (e.primary === m || (e.secondary || []).includes(m)))))
       .sort((a, b) => a.name.localeCompare(b.name));
-    body.querySelector('#pk-list').innerHTML = list.map(e => `<button class="li pick" data-pick="${e.id}"><b>${esc(e.name)}</b><span class="muted small">${esc(e.primary)}${e.custom ? ' · kustom' : ''}</span></button>`).join('') || '<p class="muted">Tidak ada yang cocok.</p>';
+    body.querySelector('#pk-list').innerHTML = list.map(e => `<button class="li pick" data-pick="${e.id}"><b>${esc(e.name)}</b><span class="muted small">${esc(e.primary)}${isCal(e) ? ' · kalistenik' : ''}${e.custom ? ' · kustom' : ''}</span></button>`).join('') || '<p class="muted">Tidak ada yang cocok.</p>';
   };
   openSheet(`<h3>Pilih gerakan</h3>
     <input class="inp" id="pk-q" placeholder="Cari gerakan" value="${esc(ui.picker.q)}" aria-label="Cari gerakan">
-    <div class="chips scroll">${['', ...MUSCLES].map(mu => `<button class="chip ${ui.picker.m === mu ? 'on' : ''}" data-mu="${esc(mu)}">${esc(mu || 'Semua')}</button>`).join('')}</div>
+    <div class="chips scroll">${['', 'cal', ...MUSCLES].map(mu => `<button class="chip ${ui.picker.m === mu ? 'on' : ''}" data-mu="${esc(mu)}">${esc(mu === 'cal' ? 'Kalistenik' : mu || 'Semua')}</button>`).join('')}</div>
     <button class="btn wide" id="pk-new">+ Gerakan baru</button>
     <div id="pk-list" class="pk-list"></div>`, body => {
     draw(body);
@@ -471,6 +614,7 @@ function exerciseForm(id, onSaved) {
     <label class="lbl">Otot utama<select class="inp" id="ef-primary">${MUSCLES.map(m => `<option ${m === ex.primary ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
     <p class="lbl">Otot pendukung</p>
     <div class="chips">${MUSCLES.filter(m => m !== 'Lainnya').map(m => `<button class="chip ${ex.secondary.includes(m) ? 'on' : ''}" data-sec="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+    <label class="lbl">Catatan cara gerak (opsional)<textarea class="inp" id="ef-howto" rows="3" placeholder="mis. kursi di lubang 4, genggaman lebar">${esc(ex.howto || '')}</textarea></label>
     <label class="lbl">Waktu istirahat<select class="inp" id="ef-rest">${[30, 45, 60, 75, 90, 120, 150, 180, 240, 300].map(v => `<option value="${v}" ${v == ex.rest ? 'selected' : ''}>${fmtDur(v * 1000)}</option>`).join('')}</select></label>
     <button class="btn primary wide" id="ef-save">Simpan</button>
     ${id ? `<button class="btn wide" id="ef-arch">${ex.archived ? 'Pulihkan dari arsip' : 'Arsipkan (sembunyikan dari daftar)'}</button>
@@ -484,7 +628,7 @@ function exerciseForm(id, onSaved) {
         const dup = [...db.exercises.values()].find(x => x.name.toLowerCase() === name.toLowerCase() && x.id !== id);
         if (dup) { toast('Nama itu sudah ada di daftar.'); return; }
         const obj = { ...ex, id: id || uid(), name, type: body.querySelector('#ef-type').value, primary: body.querySelector('#ef-primary').value,
-          secondary: [...body.querySelectorAll('[data-sec].on')].map(b => b.dataset.sec), rest: Number(body.querySelector('#ef-rest').value) };
+          secondary: [...body.querySelectorAll('[data-sec].on')].map(b => b.dataset.sec), rest: Number(body.querySelector('#ef-rest').value), howto: body.querySelector('#ef-howto').value.trim() };
         obj.secondary = obj.secondary.filter(m => m !== obj.primary);
         await save('exercises', obj);
         closeSheet(); toast('Gerakan disimpan.'); render();
@@ -592,6 +736,85 @@ async function afterDone(s, wasDone, w) {
   if (!wasDone && w && !w.end) startRest(exercise(s.exId));
   const recs = newRecords(s);
   if (recs.length) toast('Rekor baru: ' + recs.join(', ') + '!', 3500);
+}
+
+// ================= Lembar: Tahap 2 =================
+function metricSheet(k, day) {
+  const m = METRICS[k]; const log = dayLog(day); const cur = log[k];
+  openSheet(`<h3>${m.label} · ${esc(fmtDay(day))}</h3>
+    <p class="lbl">${m.label} (${m.unit})</p>
+    <div class="stepper"><button class="stp" data-st="-1">−${String(m.step).replace('.', ',')}</button><input class="inp num" id="ms-v" inputmode="decimal" value="${cur ?? ''}" aria-label="${m.label}"><button class="stp" data-st="1">+${String(m.step).replace('.', ',')}</button></div>
+    <button class="btn primary wide big-btn" id="ms-save">Simpan</button>
+    ${cur !== undefined && cur !== null ? '<button class="btn danger-link wide" id="ms-del">Hapus nilai hari ini</button>' : ''}`, body => {
+    body.addEventListener('click', async e => {
+      const st = e.target.closest('[data-st]');
+      const inp = body.querySelector('#ms-v');
+      if (st) { const c = parseNum(inp.value); inp.value = String(Math.max(0, Math.round(((isNaN(c) ? 0 : c) + m.step * +st.dataset.st) * 100) / 100)).replace('.', ','); return; }
+      if (e.target.closest('#ms-save')) {
+        const v = parseNum(inp.value);
+        if (isNaN(v) || v < 0 || v > m.max) { toast('Isi angka yang masuk akal untuk ' + m.label.toLowerCase() + '.'); return; }
+        await save('daily', { ...log, date: day, habits: log.habits || {}, [k]: v }); closeSheet(); render();
+      }
+      if (e.target.closest('#ms-del')) { const n = { ...log }; delete n[k]; await save('daily', n); closeSheet(); render(); }
+    });
+  });
+}
+
+function targetsSheet() {
+  const tg = db.settings.targets || {};
+  openSheet(`<h3>Target harian</h3>
+    <p class="muted small">Semua boleh kosong. Isi sesuai kebutuhanmu atau saran dokter, ahli gizi, atau pelatih. LiftLife tidak memberi saran diet.</p>
+    ${Object.entries(METRICS).map(([k, m]) => `<label class="lbl">${m.label} (${m.unit})<input class="inp" inputmode="decimal" data-tg="${k}" value="${tg[k] ?? ''}"></label>`).join('')}
+    <button class="btn primary wide" id="tg-save">Simpan target</button>`, body => {
+    body.querySelector('#tg-save').addEventListener('click', async () => {
+      const out = {};
+      for (const inp of body.querySelectorAll('[data-tg]')) {
+        const v = parseNum(inp.value); const m = METRICS[inp.dataset.tg];
+        if (inp.value.trim() === '') continue;
+        if (isNaN(v) || v <= 0 || v > m.max) { toast('Target ' + m.label.toLowerCase() + ' tidak masuk akal.'); return; }
+        out[inp.dataset.tg] = v;
+      }
+      await setSetting('targets', out); closeSheet(); toast('Target disimpan.'); render();
+    });
+  });
+}
+
+function habitsSheet() {
+  const draw = body => {
+    const hs = habitList();
+    body.querySelector('#hb-list').innerHTML = hs.map((h, i) => `<div class="li"><input class="inp" data-hname="${h.id}" value="${esc(h.name)}" aria-label="Nama kebiasaan"><button class="icon" data-hmv="${h.id}" data-d="-1" aria-label="Naikkan" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon" data-hact="${h.id}" aria-label="${h.active === false ? 'Aktifkan' : 'Arsipkan'}">${h.active === false ? '↺' : '⏸'}</button><button class="icon" data-hdel="${h.id}" aria-label="Hapus">✕</button></div>${h.active === false ? '<p class="muted small">Diarsipkan, tidak muncul di Harian.</p>' : ''}`).join('') || '<p class="muted">Belum ada kebiasaan.</p>';
+  };
+  openSheet(`<h3>Kebiasaan harian</h3>
+    <form class="row" id="hb-form"><input class="inp" id="hb-new" placeholder="mis. Peregangan 10 menit"><button class="btn primary">Tambah</button></form>
+    <div id="hb-list"></div>`, body => {
+    draw(body);
+    body.querySelector('#hb-form').addEventListener('submit', async e => {
+      e.preventDefault(); const v = body.querySelector('#hb-new').value.trim(); if (!v) return;
+      await save('habits', { id: uid(), name: v, active: true, order: db.habits.size }); body.querySelector('#hb-new').value = ''; draw(body); render();
+    });
+    body.addEventListener('change', async e => {
+      const id = e.target.dataset.hname; if (!id) return;
+      const h = db.habits.get(id); const v = e.target.value.trim(); if (!v) return;
+      await save('habits', { ...h, name: v }); render();
+    });
+    body.addEventListener('click', async e => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.hact) { const h = db.habits.get(t.dataset.hact); await save('habits', { ...h, active: h.active === false }); draw(body); render(); }
+      if (t.dataset.hmv) {
+        const hs = habitList(); const i = hs.findIndex(h => h.id === t.dataset.hmv); if (i < 1) return;
+        [hs[i - 1], hs[i]] = [hs[i], hs[i - 1]];
+        await saveMany('habits', hs.map((h, k) => ({ ...h, order: k }))); draw(body); render();
+      }
+      if (t.dataset.hdel) {
+        const h = db.habits.get(t.dataset.hdel);
+        closeSheet();
+        if (!(await ask(`Hapus kebiasaan "${h.name}"? Centang lamanya ikut hilang. Pilih arsipkan kalau ingin menyimpan riwayatnya.`, 'Hapus', true))) { habitsSheet(); return; }
+        await remove('habits', h.id);
+        const logs = [...db.daily.values()].filter(d => d.habits && d.habits[h.id]).map(d => { const hb = { ...d.habits }; delete hb[h.id]; return { ...d, habits: hb }; });
+        await saveMany('daily', logs); render(); habitsSheet();
+      }
+    });
+  });
 }
 
 // ================= Timer istirahat =================
@@ -731,7 +954,7 @@ const A = {
       <label class="lbl">Catatan gerakan<textarea class="inp" id="em-note" rows="2" placeholder="mis. kursi di lubang 4">${esc(note)}</textarea></label>
       <button class="btn wide" id="em-save">Simpan catatan</button>
       <div class="row"><button class="btn grow" id="em-up">↑ Naikkan</button><button class="btn grow" id="em-down">↓ Turunkan</button></div>
-      <button class="btn wide" id="em-ex">Lihat riwayat dan rekor</button>
+      <button class="btn wide" id="em-ex">Cara melakukan, rekor, dan riwayat</button>
       <button class="btn danger-link wide" id="em-del">Hapus gerakan dari latihan ini</button>`, body => {
       const mv = async dir => {
         const items = [...w.items]; const i = items.indexOf(d.ex), j = i + dir;
@@ -792,7 +1015,25 @@ const A = {
     const t = { id: uid(), name: w.name, order: db.templates.size, items };
     await save('templates', t); toast('Template dibuat.'); go('#tpl/' + t.id);
   },
-  hist(d) { ui.hist = d.v; render(); },
+  hist(d) { ui.hist = d.v; if (parseHash().view !== 'riwayat') go('#riwayat'); else render(); },
+  dash(d) { ui.dashOff = Math.min(0, ui.dashOff + +d.d); render(); },
+  gm(d) { ui.gm = d.v; render(); },
+  chartRange(d) { ui.chartRange = +d.v; render(); },
+  async addMetric(d) {
+    const day = d.d || localDate(); const log = dayLog(day);
+    const v = Math.max(0, (Number(log[d.k]) || 0) + Number(d.v));
+    await save('daily', { ...log, date: day, habits: log.habits || {}, [d.k]: v });
+    toast(METRICS[d.k].label + ': ' + fmtInt(v) + ' ' + METRICS[d.k].unit, 1500); render();
+  },
+  editMetric(d) { metricSheet(d.k, d.d || localDate()); },
+  async toggleHabit(d) {
+    const day = d.d || localDate(); const log = dayLog(day);
+    const habits = { ...(log.habits || {}) };
+    if (habits[d.id]) delete habits[d.id]; else habits[d.id] = true;
+    await save('daily', { ...log, date: day, habits }); render();
+  },
+  manageHabits() { habitsSheet(); },
+  editTargets() { targetsSheet(); },
   week(d) { ui.weekOff = Math.min(0, ui.weekOff + +d.d); render(); },
   body(d) { ui.body = d.v; render(); },
   bwRange(d) { ui.bwRange = +d.v; render(); },
@@ -830,12 +1071,12 @@ const A = {
       setTimeout(() => download(f.name, f.text), i * 500);
     }
     await markExported();
-    toast('Membuat 5 file CSV. Kalau browser bertanya, izinkan unduhan beberapa file.', 4000);
+    toast('Membuat ' + kinds.length + ' file CSV. Kalau browser bertanya, izinkan unduhan beberapa file.', 4000);
     setTimeout(render, 2600);
   },
   async wipe() {
     if (!(await ask('Hapus SEMUA data LiftLife di HP ini? Ekspor dulu kalau ingin menyimpan cadangan.', 'Lanjut', true))) return;
-    if (!(await ask('Yakin? Latihan, berat badan, lingkar, dan template akan hilang permanen.', 'Hapus semua', true))) return;
+    if (!(await ask('Yakin? Latihan, berat badan, lingkar, catatan harian, kebiasaan, dan template akan hilang permanen.', 'Hapus semua', true))) return;
     await wipeAll(); rest = null; saveRest(); applyTheme(); toast('Semua data dihapus.'); go('#beranda');
   }
 };
@@ -874,6 +1115,8 @@ const CH = {
     if (isNaN(m) || m <= 0 || m > 600) { toast('Isi durasi dalam menit.'); return; }
     await save('workouts', { ...w, end: w.start + m * 60000 });
   },
+  gq(el) { ui.gq = el.value; render(); const i = document.querySelector('[data-ch="gq"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } },
+  chart(el) { ui.chart = el.value; render(); },
   async setStep(el) { await setSetting('step', Number(el.value)); toast('Kenaikan beban disimpan.'); },
   async setRest(el) { await setSetting('rest', Number(el.value)); toast('Istirahat bawaan disimpan.'); }
 };
@@ -913,7 +1156,7 @@ async function handleImport(files) {
     p.fileName = f.name;
     plans.push(p);
   }
-  const order = ['gerakan', 'template', 'set', 'berat', 'lingkar'];
+  const order = ['gerakan', 'kebiasaan', 'template', 'set', 'berat', 'lingkar', 'harian'];
   plans.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const ok = plans.filter(p => p.kind);
   const lines = plans.map(p => p.kind

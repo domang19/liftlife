@@ -1,6 +1,7 @@
 // Rumus: estimasi 1RM, volume, rekor pribadi, rata-rata 7 hari, volume per otot.
 import { db, exercise, bwOn, localDate } from './store.js';
 
+
 // Estimasi 1RM, rumus Epley. RPE menambah repetisi tersisa (10 - RPE).
 // Hanya untuk set sampai 12 repetisi.
 export function e1rm(load, reps, rpe) {
@@ -161,4 +162,60 @@ export function parseNum(str) {
   const s = String(str).trim().replace(/\s/g, '').replace(',', '.');
   if (s === '') return NaN;
   return Number(s);
+}
+
+// ================= Tahap 2: catatan harian =================
+export const METRICS = {
+  sleepH: { label: 'Tidur', unit: 'jam', step: 0.5, max: 24, quick: [] },
+  waterMl: { label: 'Air', unit: 'ml', step: 250, max: 10000, quick: [250, 500] },
+  proteinG: { label: 'Protein', unit: 'g', step: 10, max: 600, quick: [10, 25] },
+  kcal: { label: 'Kalori', unit: 'kkal', step: 50, max: 10000, quick: [] },
+  steps: { label: 'Langkah', unit: 'langkah', step: 500, max: 100000, quick: [] }
+};
+
+export function addDays(day, n) {
+  const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n);
+  return localDate(d.getTime());
+}
+
+// Hari beruntun sebuah kebiasaan sampai hari ini (kalau hari ini belum, dihitung sampai kemarin)
+export function streak(habitId, today = localDate()) {
+  let day = today, n = 0;
+  const done = d => !!(db.daily.get(d)?.habits || {})[habitId];
+  if (!done(day)) day = addDays(day, -1);
+  while (done(day) && n < 3650) { n++; day = addDays(day, -1); }
+  return n;
+}
+
+// Ringkasan satu minggu (Senin–Minggu) mulai dari ts awal minggu
+export function weekSummary(from) {
+  const to = from + WEEK;
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(localDate(from + i * 864e5 + 12 * 3600e3));
+  const today = localDate();
+  const elapsed = days.filter(d => d <= today);
+  const ws = [...db.workouts.values()].filter(w => w.end && w.start >= from && w.start < to);
+  let sets = 0, vol = 0;
+  for (const w of ws) {
+    for (const s of db.sets.values()) {
+      if (s.workoutId !== w.id || !s.done) continue;
+      const ex = exercise(s.exId);
+      if (s.kind !== 'pemanasan') sets++;
+      vol += setVolume(s, ex, workoutBw(w));
+    }
+  }
+  const bws = days.map(d => db.bodyweight.get(d)?.kg).filter(Boolean);
+  const metrics = {};
+  for (const k of Object.keys(METRICS)) {
+    const vals = days.map(d => db.daily.get(d)?.[k]).filter(v => v !== undefined && v !== null && v !== '');
+    metrics[k] = { avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, n: vals.length, perDay: days.map(d => db.daily.get(d)?.[k] ?? null) };
+  }
+  const habits = [...db.habits.values()].filter(h => h.active !== false);
+  let hDone = 0;
+  for (const d of elapsed) for (const h of habits) if ((db.daily.get(d)?.habits || {})[h.id]) hDone++;
+  const hTotal = habits.length * elapsed.length;
+  return {
+    days, workouts: ws.length, sets, vol, bwAvg: bws.length ? bws.reduce((a, b) => a + b, 0) / bws.length : null,
+    metrics, habitPct: hTotal ? hDone / hTotal : null, hDone, hTotal
+  };
 }

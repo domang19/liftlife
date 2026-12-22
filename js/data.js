@@ -74,13 +74,43 @@ const RAW = [
   ['Crunch', 'Perut', [], 'bb', 60],
   ['Hanging Leg Raise', 'Perut', ['Lengan bawah'], 'bb', 75],
   ['Cable Crunch', 'Perut', [], 'beban', 60],
-  ["Farmer's Walk (dumbel)", 'Lengan bawah', ['Trapezius', 'Perut'], 'durasi', 90]
+  ["Farmer's Walk (dumbel)", 'Lengan bawah', ['Trapezius', 'Perut'], 'durasi', 90],
+  // ---- Kalistenik tambahan (b061 dst.) ----
+  ['Inverted Row', 'Punggung', ['Bisep', 'Bahu belakang'], 'bb', 90],
+  ['Incline Push-up', 'Dada', ['Trisep', 'Bahu depan'], 'bb', 60],
+  ['Decline Push-up', 'Dada', ['Bahu depan', 'Trisep'], 'bb', 75],
+  ['Diamond Push-up', 'Trisep', ['Dada', 'Bahu depan'], 'bb', 75],
+  ['Pike Push-up', 'Bahu depan', ['Trisep'], 'bb', 90],
+  ['Handstand Push-up (dinding)', 'Bahu depan', ['Trisep', 'Trapezius'], 'bb', 120],
+  ['Archer Push-up', 'Dada', ['Trisep', 'Bahu depan'], 'bb', 90],
+  ['Bench Dips', 'Trisep', ['Dada', 'Bahu depan'], 'bb', 75],
+  ['Muscle-up', 'Punggung', ['Dada', 'Trisep', 'Bisep'], 'bb', 150],
+  ['Dead Hang', 'Lengan bawah', ['Punggung'], 'durasi', 60],
+  ['Hanging Knee Raise', 'Perut', ['Lengan bawah'], 'bb', 60],
+  ['L-sit', 'Perut', ['Trisep', 'Paha depan'], 'durasi', 75],
+  ['Hollow Body Hold', 'Perut', [], 'durasi', 60],
+  ['Side Plank', 'Perut', ['Bokong'], 'durasi', 45],
+  ['Pistol Squat', 'Paha depan', ['Bokong'], 'bb', 90],
+  ['Jump Squat', 'Paha depan', ['Bokong', 'Betis'], 'bb', 75],
+  ['Glute Bridge', 'Bokong', ['Paha belakang'], 'bb', 60],
+  ['Nordic Curl', 'Paha belakang', [], 'bb', 120],
+  ['Burpee', 'Paha depan', ['Dada', 'Bahu depan'], 'bb', 60],
+  ['Mountain Climber', 'Perut', ['Bahu depan', 'Paha depan'], 'durasi', 45],
+  ['Wall Sit', 'Paha depan', ['Bokong'], 'durasi', 60],
+  ['Superman', 'Punggung bawah', ['Bokong'], 'bb', 45],
+  ['Lunge berat badan', 'Paha depan', ['Bokong'], 'bb', 60]
 ];
 
-export const SEED_EXERCISES = RAW.map(([name, primary, secondary, type, rest], i) => ({
-  id: 'b' + String(i + 1).padStart(3, '0'),
-  name, primary, secondary, type, rest, custom: false, archived: false
-}));
+// Gerakan kalistenik (berat badan): yang lama dan yang baru
+const CAL_OLD = ['b008', 'b009', 'b012', 'b013', 'b022', 'b047', 'b056', 'b057', 'b058'];
+export const SEED_VERSION = 2;
+
+export const SEED_EXERCISES = RAW.map(([name, primary, secondary, type, rest], i) => {
+  const id = 'b' + String(i + 1).padStart(3, '0');
+  return { id, name, primary, secondary, type, rest, custom: false, archived: false, seedVer: i >= 60 ? 2 : 1 };
+});
+export const CAL_IDS = new Set([...CAL_OLD, ...SEED_EXERCISES.filter(e => e.seedVer === 2).map(e => e.id)]);
+export const isCal = ex => !!ex && (CAL_IDS.has(ex.id) || !!ex.cal);
 
 export const DEFAULT_SITES = ['Leher', 'Dada', 'Lengan kanan', 'Lengan kiri', 'Pinggang', 'Pinggul', 'Paha kanan', 'Paha kiri', 'Betis kanan', 'Betis kiri'];
 
@@ -90,5 +120,7 @@ export const DEFAULT_SETTINGS = {
   rest: 120,          // istirahat bawaan, detik
   sites: DEFAULT_SITES,
   lastExport: 0,
-  seeded: false
+  seeded: false,
+  seedVersion: 0,
+  targets: {}        // target harian yang diisi sendiri: sleepH, waterMl, proteinG, kcal, steps
 };
