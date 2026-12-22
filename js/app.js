@@ -240,7 +240,7 @@ function workoutEditor(w, mode) {
   const head = active
     ? `<header class="top sticky"><button class="title-btn" data-a="renameW" data-id="${w.id}">${esc(w.name)}</button><span id="elapsed" class="mono" data-start="${w.start}">${fmtDur(Date.now() - w.start)}</span><button class="btn primary" data-a="finish" data-id="${w.id}">Selesai</button></header>`
     : `<header class="top sticky"><a class="back" href="#w/${w.id}" aria-label="Kembali">‹</a><h1>Ubah latihan</h1><a class="btn primary" href="#w/${w.id}">Selesai</a></header>
-       <section class="card"><label class="lbl">Nama<input class="inp" data-ch="wName" data-id="${w.id}" value="${esc(w.name)}"></label>
+       <section class="card"><label class="lbl">Judul latihan<input class="inp" data-ch="wName" data-id="${w.id}" value="${esc(w.name)}" maxlength="60"></label>
        <label class="lbl">Mulai<input class="inp" type="datetime-local" data-ch="wStart" data-id="${w.id}" value="${toLocalInput(w.start)}"></label>
        <label class="lbl">Durasi (menit)<input class="inp" inputmode="numeric" data-ch="wDur" data-id="${w.id}" value="${Math.round((w.end - w.start) / 60000)}"></label></section>`;
   const blocks = (w.items || []).map((exId, idx) => {
@@ -275,6 +275,7 @@ function workoutEditor(w, mode) {
     </section>`;
   }).join('');
   return `${head}
+  ${active ? titleCard(w) : ''}
   ${blocks || '<p class="muted center">Belum ada gerakan. Tambahkan gerakan pertama.</p>'}
   <button class="btn wide" data-a="addEx" data-w="${w.id}">+ Tambah gerakan</button>
   ${active ? `<button class="btn danger-link wide" data-a="discardW" data-id="${w.id}">Batalkan latihan</button>` : `<button class="btn danger-link wide" data-a="delW" data-id="${w.id}">Hapus latihan ini</button>`}`;
@@ -287,6 +288,23 @@ function sugBody(sg) {
   return `<p class="sg-title"><span class="sg-i sug-${sg.kind}" aria-hidden="true">${KIND_ICON[sg.kind] || '•'}</span> <b>${esc(sg.title)}</b>${sg.target ? ` · ${esc(sg.short)}${sg.target.sets ? ' · ' + sg.target.sets + ' set' : ''}` : ''}</p>
     <ul class="steps">${sg.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
     ${sg.notes.length ? `<ul class="avoid">${sg.notes.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`;
+}
+const TITLE_PRESETS = ['Push Day', 'Pull Day', 'Leg Day', 'Upper Body', 'Lower Body', 'Full Body', 'Kalistenik', 'Kardio ringan'];
+function titleChoices(w) {
+  const recent = [];
+  for (const x of finishedWorkouts()) {
+    const n = (x.name || '').trim();
+    if (!n || /^Latihan \d/.test(n) || recent.includes(n)) continue;
+    recent.push(n);
+    if (recent.length >= 5) break;
+  }
+  return [...new Set([...recent, ...TITLE_PRESETS])].filter(n => n !== w.name).slice(0, 10);
+}
+function titleCard(w) {
+  return `<section class="card title-card">
+    <label class="lbl">Judul latihan hari ini<input class="inp title-inp" data-ch="wName" data-id="${w.id}" value="${esc(w.name)}" maxlength="60" placeholder="mis. Push Day" enterkeyhint="done" onfocus="this.select()"></label>
+    <div class="chips scroll">${titleChoices(w).map(n => `<button class="chip" data-a="setTitle" data-id="${w.id}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+  </section>`;
 }
 function toLocalInput(ts) {
   const d = new Date(ts);
@@ -1194,9 +1212,14 @@ const A = {
       render();
     });
   },
+  async setTitle(d) {
+    const w = db.workouts.get(d.id); if (!w) return;
+    await save('workouts', { ...w, name: d.v });
+    toast('Judul latihan: ' + d.v); render();
+  },
   renameW(d) {
     const w = db.workouts.get(d.id);
-    openSheet(`<h3>Nama latihan</h3><input class="inp" id="rn" value="${esc(w.name)}"><label class="lbl">Catatan latihan<textarea class="inp" id="rn-note" rows="3">${esc(w.note || '')}</textarea></label><button class="btn primary wide" id="rn-ok">Simpan</button>`, body => {
+    openSheet(`<h3>Judul latihan</h3><input class="inp" id="rn" value="${esc(w.name)}" maxlength="60" placeholder="mis. Push Day"><label class="lbl">Catatan latihan<textarea class="inp" id="rn-note" rows="3">${esc(w.note || '')}</textarea></label><button class="btn primary wide" id="rn-ok">Simpan</button>`, body => {
       body.querySelector('#rn-ok').addEventListener('click', async () => {
         await save('workouts', { ...w, name: body.querySelector('#rn').value.trim() || w.name, note: body.querySelector('#rn-note').value.trim() });
         closeSheet(); render();
@@ -1418,7 +1441,7 @@ const CH = {
     items[i][f] = (v === null || isNaN(v)) ? (f === 'sets' ? 3 : null) : v;
     await save('templates', { ...t, items });
   },
-  async wName(el) { const w = db.workouts.get(el.dataset.id); await save('workouts', { ...w, name: el.value.trim() || w.name }); },
+  async wName(el) { const w = db.workouts.get(el.dataset.id); const v = el.value.trim().slice(0, 60); if (!v || v === w.name) { el.value = w.name; return; } await save('workouts', { ...w, name: v }); toast('Judul latihan disimpan.'); render(); },
   async wStart(el) {
     const w = db.workouts.get(el.dataset.id); const ts = new Date(el.value).getTime();
     if (isNaN(ts)) return;

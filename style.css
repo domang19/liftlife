@@ -405,3 +405,6 @@ h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.02em; }
 #app.enter > *:nth-child(n+6) { animation-delay: .2s; }
 @media (prefers-reduced-motion: reduce) { #app.enter > * { animation: none; } .rg-fg, .btn, .chip, .tick { transition: none; } }
 .rg-fg.zero { opacity: 0; }
+
+.title-card { padding-bottom: 10px; }
+.title-inp { font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }

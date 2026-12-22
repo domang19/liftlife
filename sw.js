@@ -1,5 +1,5 @@
 // Service worker LiftLife: simpan semua file aplikasi supaya jalan tanpa internet.
-const VERSION = 'liftlife-v1.3.2';
+const VERSION = 'liftlife-v1.3.3';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/calc.js', './js/csv.js', './js/ui.js', './js/data.js', './js/figure.js', './js/guides.js', './js/coach.js', './js/foods.js',
