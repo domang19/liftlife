@@ -790,7 +790,7 @@ function habitsSheet() {
     draw(body);
     body.querySelector('#hb-form').addEventListener('submit', async e => {
       e.preventDefault(); const v = body.querySelector('#hb-new').value.trim(); if (!v) return;
-      await save('habits', { id: uid(), name: v, active: true, order: db.habits.size }); body.querySelector('#hb-new').value = ''; draw(body); render();
+      await save('habits', { id: uid(), name: v, active: true, order: db.habits.size, since: localDate() }); body.querySelector('#hb-new').value = ''; draw(body); render();
     });
     body.addEventListener('change', async e => {
       const id = e.target.dataset.hname; if (!id) return;

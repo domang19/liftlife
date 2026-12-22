@@ -212,8 +212,13 @@ export function weekSummary(from) {
   }
   const habits = [...db.habits.values()].filter(h => h.active !== false);
   let hDone = 0;
-  for (const d of elapsed) for (const h of habits) if ((db.daily.get(d)?.habits || {})[h.id]) hDone++;
-  const hTotal = habits.length * elapsed.length;
+  // Hari sebelum kebiasaan dibuat tidak dihitung, kecuali hari itu sudah dicentang.
+  let hTotal = 0;
+  for (const d of elapsed) for (const h of habits) {
+    const done = !!(db.daily.get(d)?.habits || {})[h.id];
+    if (done) hDone++;
+    if (done || !h.since || d >= h.since) hTotal++;
+  }
   return {
     days, workouts: ws.length, sets, vol, bwAvg: bws.length ? bws.reduce((a, b) => a + b, 0) / bws.length : null,
     metrics, habitPct: hTotal ? hDone / hTotal : null, hDone, hTotal
