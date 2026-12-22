@@ -265,3 +265,4 @@ ul.plain li { margin: 6px 0; }
 .sug-tambahrep .sg-i, .sg-i.sug-tambahrep { background: var(--done); color: #fff; }
 .sug-turun .sg-i, .sg-i.sug-turun { background: #8a6d1f; color: #fff; }
 .sg-title { margin: 0 0 8px; }
+.li .grow > b + span { display: block; font-weight: 400; }
