@@ -1,12 +1,12 @@
 // Service worker LiftLife: simpan semua file aplikasi supaya jalan tanpa internet.
-const VERSION = 'liftlife-v1.0.3';
+const VERSION = 'liftlife-v1.0.4';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/calc.js', './js/csv.js', './js/ui.js', './js/data.js',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -22,6 +22,7 @@ self.addEventListener('fetch', e => {
       if (res.ok) cache.put(req, res.clone());
       return res;
     });
+    net.catch(() => { });
     if (!cached) return net.catch(() => Response.error());
     const timeout = new Promise(r => setTimeout(() => r(null), 3000));
     try {
