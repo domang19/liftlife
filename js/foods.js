@@ -173,6 +173,35 @@ export function makeEntry(date, meal, food, g) {
 
 export const MEALS = ['Makan 1', 'Makan 2', 'Makan 3', 'Camilan'];
 
+// Nomor "Makan N" (0 kalau bukan pola itu).
+export const mealNo = name => { const m = /^Makan (\d{1,2})$/.exec(String(name || '').trim()); return m ? Number(m[1]) : 0; };
+// Urutan tampil: Makan 1, 2, 3, ... lalu Camilan, lalu nama sendiri (abjad).
+export function sortMeals(names) {
+  const rank = n => mealNo(n) ? [0, mealNo(n), ''] : n === 'Camilan' ? [1, 0, ''] : [2, 0, String(n).toLowerCase()];
+  return [...new Set(names.filter(Boolean))].sort((a, b) => {
+    const x = rank(a), y = rank(b);
+    return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0);
+  });
+}
+// Makan berikutnya yang belum dipakai hari itu: Makan 1, 2, 3, 4, ...
+export function nextMealName(used) {
+  const set = new Set(used);
+  for (let k = 1; k < 100; k++) if (!set.has('Makan ' + k)) return 'Makan ' + k;
+  return 'Camilan';
+}
+// Nomor "Makan N" baru setelah yang terbesar (minimal Makan 4).
+export function newMealName(names) {
+  const max = Math.max(3, ...names.map(mealNo));
+  return 'Makan ' + (max + 1);
+}
+// Rapikan nama makan yang diketik sendiri.
+export function cleanMealName(s) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!t) return '';
+  const n = mealNo(t.replace(/^makan/i, 'Makan'));
+  return n ? 'Makan ' + n : t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 // ---- Kalkulator kebutuhan kalori (rumus Mifflin-St Jeor) ----
 export const ACTIVITY = [
   [1.2, 'Jarang bergerak', 'kerja duduk, sedikit atau tanpa olahraga'],

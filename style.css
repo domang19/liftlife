@@ -408,3 +408,23 @@ h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.02em; }
 
 .title-card { padding-bottom: 10px; }
 .title-inp { font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+
+/* v1.4: makan tambahan dan Coach AI */
+.chip.add{border-style:dashed;background:transparent}
+.chips.col{flex-direction:column;align-items:stretch}
+.chips.col .chip{text-align:left;white-space:normal;line-height:1.35;padding:10px 14px}
+.chat{display:flex;flex-direction:column;gap:10px;margin:0 0 12px}
+.bub{max-width:88%;padding:10px 14px;border-radius:18px;line-height:1.5;overflow-wrap:anywhere}
+.bub p{margin:0 0 .5em}.bub p:last-child{margin-bottom:0}
+.bub ul,.bub ol{margin:.2em 0 .6em;padding-left:1.2em}.bub li{margin:.15em 0}
+.bub.me{align-self:flex-end;background:var(--acc);color:var(--acc-ink);border-bottom-right-radius:6px}
+.bub.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px}
+.bub.err{border-color:var(--danger);color:var(--danger)}
+.composer textarea{resize:vertical;min-height:64px}
+.composer .row{gap:8px;margin-top:8px}
+.linkbtn{background:none;border:0;padding:0;color:var(--acc);font:inherit;text-decoration:underline;cursor:pointer}
+.steps{margin:.4em 0 .8em;padding-left:1.3em}.steps li{margin:.25em 0}
+.tgl{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.tgl input{width:22px;height:22px;margin-top:2px;accent-color:var(--acc)}
+.tgl .grow b{display:block}
+.pv{white-space:pre-wrap;font-size:12px;line-height:1.45;max-height:45vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}

@@ -11,8 +11,9 @@ import {
   workoutStats, fmtKg, fmt1, fmtInt, parseNum, historySets, METRICS, addDays, streak, weekSummary
 } from './calc.js';
 import { suggest, weeklyReport, hasWeekData, KIND_ICON } from './coach.js';
-import { parseFoodText, searchFoods, foodById, nutrOf, makeEntry, MEALS, FOOD_SOURCE, ACTIVITY, calorieNeeds, allFoods } from './foods.js';
+import { parseFoodText, searchFoods, foodById, nutrOf, makeEntry, MEALS, FOOD_SOURCE, ACTIVITY, calorieNeeds, allFoods, sortMeals, nextMealName, newMealName, cleanMealName } from './foods.js';
 import { FILES, buildFile, planImport, markExported, fmtDateTime } from './csv.js';
+import { AI_MODELS, SHARE_PARTS, DEFAULT_SHARE, SUGGESTIONS, buildContext, systemPrompt, buildUserMessage, askClaude, mdLite, copyPrompt } from './ai.js';
 import {
   esc, $, toast, openSheet, closeSheet, ask, lineChart, download, fmtDate, fmtDay, fmtShort,
   fmtTime, fmtDur, monthLabel, barChart
@@ -34,7 +35,7 @@ export function go(hash) { if (location.hash === hash) render(); else location.h
 let stopAnim = null, lastView = null;
 function render() {
   const { view, arg, arg2 } = parseHash();
-  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan', ringkasan: 'beranda' }[view] || 'beranda';
+  const navKey = { beranda: 'beranda', latihan: 'latihan', w: 'riwayat', ex: 'riwayat', riwayat: 'riwayat', tubuh: 'tubuh', lainnya: 'beranda', tpl: 'latihan', harian: 'harian', panduan: 'latihan', ringkasan: 'beranda', coach: 'beranda' }[view] || 'beranda';
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
   let html;
   try {
@@ -49,6 +50,7 @@ function render() {
       case 'harian': html = viewHarian(arg); break;
       case 'panduan': html = viewPanduan(); break;
       case 'ringkasan': html = viewRingkasan(arg); break;
+      case 'coach': html = viewCoach(); break;
       default: html = viewBeranda();
     }
   } catch (err) {
@@ -99,6 +101,7 @@ function viewBeranda() {
     <form class="row" data-form="bwQuick"><input id="bwq" class="inp" inputmode="decimal" placeholder="Berat hari ini (kg)" aria-label="Berat hari ini dalam kg"><button class="btn primary">Simpan</button></form>
     <a class="btn wide" href="#harian">Catat tidur, protein, kalori, langkah, kebiasaan</a>
   </section>
+  <a class="banner soft coach-b" href="#coach"><b>Tanya Coach AI</b><span>Tanya soal latihan dan makan, dijawab dengan melihat catatanmu.</span><span class="go">Buka</span></a>
   ${reportCard()}
   ${dashboard()}`;
 }
@@ -635,7 +638,7 @@ function viewHarian(arg) {
 function mealsOf(day) { return [...db.meals.values()].filter(m => m.date === day).sort((a, b) => a.at - b.at); }
 function mealsCard(day) {
   const list = mealsOf(day);
-  const groups = [...new Set([...MEALS, ...list.map(m => m.meal)])].map(name => ({ name, items: list.filter(m => m.meal === name) })).filter(g => g.items.length);
+  const groups = sortMeals([...MEALS, ...list.map(m => m.meal)]).map(name => ({ name, items: list.filter(m => m.meal === name) })).filter(g => g.items.length);
   const sum = a => a.reduce((t, m) => ({ kcal: t.kcal + (m.kcal || 0), p: t.p + (m.p || 0) }), { kcal: 0, p: 0 });
   const tot = sum(list);
   return `<section class="card" id="meals"><div class="card-h"><h2>Makanan</h2>${list.length ? `<span class="pill">${fmtInt(tot.kcal)} kkal · ${fmtInt(tot.p)} g protein</span>` : ''}</div>
@@ -655,11 +658,32 @@ async function addToDaily(day, dk, dp) {
   await save('daily', n);
 }
 function nextMeal(day) {
-  const used = new Set(mealsOf(day).map(m => m.meal));
-  return MEALS.slice(0, 3).find(m => !used.has(m)) || 'Camilan';
+  return nextMealName(mealsOf(day).map(m => m.meal));
+}
+// Pilihan makan untuk satu hari: bawaan, yang sudah dipakai, dan yang sedang dipilih.
+function mealChoices(day, cur) {
+  return sortMeals([...MEALS, ...mealsOf(day).map(m => m.meal), cur]);
+}
+function mealChips(day, cur, st) {
+  const names = mealChoices(day, cur);
+  return `<div class="chips">${names.map(m => `<button class="chip ${m === cur ? 'on' : ''}" data-ml="${esc(m)}">${esc(m)}</button>`).join('')}
+    <button class="chip add" data-ml="${esc(newMealName(names))}">+ ${esc(newMealName(names))}</button>
+    <button class="chip add" data-mlnew="1" aria-expanded="${st.naming ? 'true' : 'false'}">+ Nama lain</button></div>
+    ${st.naming ? `<div class="row"><input class="inp grow" id="ml-name" maxlength="30" placeholder="mis. Sebelum latihan" aria-label="Nama makan"><button class="btn" id="ml-ok">Pakai</button></div>` : ''}`;
+}
+// Tangani klik pada pilihan makan. Hasil true kalau klik sudah ditangani.
+function mealChipClick(e, st, body, draw) {
+  const ml = e.target.closest('[data-ml]'); if (ml) { st.meal = ml.dataset.ml; st.naming = false; draw(body); return true; }
+  if (e.target.closest('[data-mlnew]')) { st.naming = !st.naming; draw(body); if (st.naming) body.querySelector('#ml-name').focus(); return true; }
+  if (e.target.closest('#ml-ok')) {
+    const v = cleanMealName(body.querySelector('#ml-name').value);
+    if (!v) { toast('Tulis nama makannya, mis. Sebelum latihan.'); return true; }
+    st.meal = v; st.naming = false; draw(body); return true;
+  }
+  return false;
 }
 function foodSheet(day, meal) {
-  const st = { meal: meal || nextMeal(day), items: [], text: '' };
+  const st = { meal: meal || nextMeal(day), items: [], text: '', naming: false };
   const recent = [];
   const seen = new Set();
   for (const m of [...db.meals.values()].sort((a, b) => b.at - a.at)) {
@@ -681,7 +705,7 @@ function foodSheet(day, meal) {
     const valid = st.items.filter(it => it.food && it.g > 0);
     const tot = valid.reduce((t, it) => { const n = nutrOf(it.food, it.g); return { kcal: t.kcal + n.kcal, p: t.p + n.p }; }, { kcal: 0, p: 0 });
     body.innerHTML = `<h3>Catat makanan · ${esc(fmtDay(day))}</h3>
-      <div class="chips">${MEALS.map(m => `<button class="chip ${m === st.meal ? 'on' : ''}" data-ml="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+      ${mealChips(day, st.meal, st)}
       <label class="lbl">Tulis makanan dan beratnya<textarea class="inp" id="fd-txt" rows="2" placeholder="mis. 100g nasi, 200g ayam, 2 butir telur">${esc(st.text)}</textarea></label>
       <button class="btn wide" id="fd-parse">Hitung kalori</button>
       ${recent.length ? `<p class="lbl">Sering dicatat</p><div class="chips">${recent.map((r, i) => `<button class="chip" data-rc="${i}">${esc(r.f.name)} ${fmtInt(r.g)} g</button>`).join('')}</div>` : ''}
@@ -692,6 +716,7 @@ function foodSheet(day, meal) {
   };
   openSheet('', body => {
     draw(body);
+    body.addEventListener('keydown', e => { if (e.target.id === 'ml-name' && e.key === 'Enter') { e.preventDefault(); body.querySelector('#ml-ok').click(); } });
     body.addEventListener('input', e => {
       if (e.target.id === 'fd-txt') st.text = e.target.value;
       if (e.target.dataset.fg !== undefined) {
@@ -707,7 +732,7 @@ function foodSheet(day, meal) {
       if (e.target.dataset.fg !== undefined) draw(body);
     });
     body.addEventListener('click', async e => {
-      const ml = e.target.closest('[data-ml]'); if (ml) { st.meal = ml.dataset.ml; draw(body); return; }
+      if (mealChipClick(e, st, body, draw)) return;
       const rc = e.target.closest('[data-rc]'); if (rc) { const r = recent[+rc.dataset.rc]; st.items.push({ text: r.f.name, name: r.f.name, food: r.f, g: r.g, cands: [] }); draw(body); return; }
       const fx = e.target.closest('[data-fx]'); if (fx) { st.items.splice(+fx.dataset.fx, 1); draw(body); return; }
       if (e.target.closest('#fd-parse')) {
@@ -728,7 +753,10 @@ function foodSheet(day, meal) {
 }
 function mealEntrySheet(id) {
   const m = db.meals.get(id); if (!m) return;
-  openSheet(`<h3>${esc(m.name)}</h3><p class="muted small">${esc(m.meal)} · ${esc(fmtDay(m.date))}</p>
+  const st = { meal: m.meal, naming: false };
+  const drawMeal = b => { b.querySelector('#me-ml').innerHTML = mealChips(m.date, st.meal, st); };
+  openSheet(`<h3>${esc(m.name)}</h3><p class="muted small">${esc(fmtDay(m.date))}</p>
+    <p class="lbl">Masuk ke</p><div id="me-ml">${mealChips(m.date, st.meal, st)}</div>
     <p class="lbl">Berat (gram)</p>
     <div class="stepper"><button class="stp" data-st="-10">−10</button><input class="inp num" id="me-g" inputmode="decimal" value="${m.g}" aria-label="Gram"><button class="stp" data-st="10">+10</button></div>
     <p class="muted" id="me-n">${fmtInt(m.kcal)} kkal · ${fmt1(m.p)} g protein</p>
@@ -737,17 +765,19 @@ function mealEntrySheet(id) {
     const calc = g => { const f = m.foodId && foodById(m.foodId); if (f) return nutrOf(f, g); const k = g / m.g; return { kcal: Math.round(m.kcal * k), p: Math.round(m.p * k * 10) / 10, c: Math.round(m.c * k * 10) / 10, f: Math.round(m.f * k * 10) / 10 }; };
     const inp = body.querySelector('#me-g');
     const upd = () => { const g = parseNum(inp.value); if (g > 0) { const n = calc(g); body.querySelector('#me-n').textContent = `${fmtInt(n.kcal)} kkal · ${fmt1(n.p)} g protein`; } };
-    body.addEventListener('input', upd);
+    body.addEventListener('input', e => { if (e.target.id === 'me-g') upd(); });
+    body.addEventListener('keydown', e => { if (e.target.id === 'ml-name' && e.key === 'Enter') { e.preventDefault(); body.querySelector('#ml-ok').click(); } });
     body.addEventListener('click', async e => {
+      if (mealChipClick(e, st, body, drawMeal)) return;
       const stp = e.target.closest('[data-st]');
       if (stp) { const g = parseNum(inp.value) || 0; inp.value = Math.max(1, g + +stp.dataset.st); upd(); return; }
       if (e.target.closest('#me-save')) {
         const g = parseNum(inp.value);
         if (!(g > 0 && g <= 5000)) { toast('Isi berat dalam gram, mis. 150.'); return; }
         const n = calc(g);
-        await save('meals', { ...m, g: Math.round(g), ...n });
+        await save('meals', { ...m, meal: st.meal, g: Math.round(g), ...n });
         await addToDaily(m.date, n.kcal - m.kcal, n.p - m.p);
-        closeSheet(); toast('Catatan makanan diubah.'); render();
+        closeSheet(); toast(st.meal !== m.meal ? 'Dipindah ke ' + st.meal + '.' : 'Catatan makanan diubah.'); render();
       }
       if (e.target.closest('#me-del')) {
         await remove('meals', m.id);
@@ -876,6 +906,11 @@ function viewLainnya() {
     <button class="btn wide" data-a="customFood">Makanan sendiri</button>
     <button class="btn wide" data-a="manageHabits">Atur kebiasaan</button>
   </section>
+  <section class="card"><h2>Coach AI</h2>
+    <p class="muted small">${db.settings.aiKey ? 'Kunci API Claude tersimpan di HP ini.' : 'Belum ada kunci API. Coach memakai kunci Claude milikmu sendiri.'}</p>
+    <a class="btn wide" href="#coach">Buka Coach AI</a>
+    <button class="btn wide" data-a="aiSettings">Pengaturan coach</button>
+  </section>
   <section class="card"><h2>Data</h2>
     <p class="muted small">Semua data hanya tersimpan di HP ini. Ekspor terakhir: ${s.lastExport ? esc(fmtDate(s.lastExport)) : 'belum pernah'}.</p>
     <button class="btn primary wide" data-a="exportAll">Ekspor semua (CSV)</button>
@@ -884,8 +919,104 @@ function viewLainnya() {
     <p class="muted small" id="persist-st">Memeriksa penyimpanan permanen…</p>
     <button class="btn danger-link wide" data-a="wipe">Hapus semua data</button>
   </section>
-  <section class="card"><h2>Privasi</h2><p class="muted small">LiftLife tidak memakai akun, server, iklan, atau analitik. Aplikasi tidak mengirim data ke mana pun; ekspor hanya membuat file di HP-mu. Data bisa hilang kalau data browser atau aplikasi ini dihapus, jadi ekspor secara rutin.</p>
-  <p class="muted small">LiftLife versi 1.3</p></section>`;
+  <section class="card"><h2>Privasi</h2><p class="muted small">LiftLife tidak memakai akun, server, iklan, atau analitik. Aplikasi tidak mengirim data ke mana pun, kecuali saat kamu sendiri bertanya ke Coach AI memakai kunci API-mu; yang dikirim bisa kamu lihat dan pilih dulu. Ekspor hanya membuat file di HP-mu. Data bisa hilang kalau data browser atau aplikasi ini dihapus, jadi ekspor secara rutin.</p>
+  <p class="muted small">LiftLife versi 1.4</p></section>`;
+}
+
+// ================= Coach AI =================
+const aiRun = { busy: false, ctrl: null, text: '' };
+const aiShare = () => ({ ...DEFAULT_SHARE, ...(db.settings.aiShare || {}) });
+const aiModel = () => AI_MODELS.find(m => m.id === db.settings.aiModel) || AI_MODELS[0];
+const aiChat = () => Array.isArray(db.settings.aiChat) ? db.settings.aiChat : [];
+const shareNames = s => SHARE_PARTS.filter(([k]) => s[k]).map(([, l]) => l.toLowerCase());
+const maskKey = k => k ? k.slice(0, 7) + '…' + k.slice(-4) : '';
+function scrollChat() { const c = $('#ai-chat'); if (c && c.lastElementChild) c.lastElementChild.scrollIntoView({ block: 'end' }); }
+
+function bubble(m) {
+  if (m.role === 'user') return `<div class="bub me"><p>${esc(m.text)}</p></div>`;
+  if (m.err) return `<div class="bub ai err"><p>${esc(m.err)}</p></div>`;
+  return `<div class="bub ai">${mdLite(m.text)}</div>`;
+}
+function viewCoach() {
+  const key = db.settings.aiKey, chat = aiChat(), names = shareNames(aiShare());
+  return `<header class="top"><a class="back" href="#beranda" aria-label="Kembali">‹</a><h1>Coach AI</h1><button class="icon" data-a="aiSettings" aria-label="Pengaturan coach">⚙</button></header>
+  ${key ? '' : `<section class="card"><h2>Siapkan coach</h2>
+    <p>Coach AI menjawab pertanyaan soal latihan dan makan sambil melihat catatanmu di LiftLife.</p>
+    <p class="muted small">LiftLife tidak punya server, jadi coach memakai kunci API Claude milikmu sendiri. Kunci hanya disimpan di HP ini dan tidak ikut ekspor CSV. Biayanya dipotong dari saldo akun Claude API-mu (${esc(aiModel().name)}: ${esc(aiModel().note)}).</p>
+    <ol class="steps"><li>Buka platform.claude.com, buat akun, lalu isi saldo.</li><li>Buat kunci baru di menu API Keys, lalu salin.</li><li>Tempel kuncinya di sini.</li></ol>
+    <form class="row" data-form="aiKey"><input class="inp grow" id="ai-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Kunci API Claude"><button class="btn primary">Simpan</button></form>
+    <p class="muted small">Belum mau pakai kunci? Tulis pertanyaan di bawah, tekan "Salin untuk Claude", lalu tempel di aplikasi Claude.</p></section>`}
+  <section class="chat" id="ai-chat">
+    ${chat.length ? chat.map(bubble).join('') : `<div class="card"><p class="muted small">Contoh pertanyaan</p><div class="chips col">${SUGGESTIONS.map(q => `<button class="chip" data-a="aiSuggest" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`}
+    ${aiRun.busy ? `<div class="bub ai" id="ai-live">${aiRun.text ? mdLite(aiRun.text) : '<p class="muted">Coach sedang berpikir…</p>'}</div>` : ''}
+  </section>
+  <section class="card composer">
+    <textarea class="inp" id="ai-q" rows="2" maxlength="2000" placeholder="Tanya soal latihan atau makan…" aria-label="Pertanyaan untuk coach">${esc(ui.aiDraft || '')}</textarea>
+    <div class="row">${aiRun.busy ? '<button class="btn grow" data-a="aiStop">Berhenti</button>' : `<button class="btn primary grow" data-a="aiSend"${key ? '' : ' disabled'}>Kirim</button>`}<button class="btn ghost" data-a="aiCopy">Salin untuk Claude</button></div>
+    <p class="muted small">Saat kamu tekan Kirim, pertanyaan dan ringkasan ${names.length ? esc(names.join(', ')) : '(tanpa data)'} dikirim ke Anthropic, pembuat Claude, lewat kuncimu. <button class="linkbtn" data-a="aiPreview">Lihat datanya</button></p>
+    ${chat.length && !aiRun.busy ? '<button class="btn danger-link wide" data-a="aiClear">Hapus percakapan</button>' : ''}
+    <p class="muted small">Coach bisa keliru. Untuk nyeri, cedera, atau masalah kesehatan, tanyakan dokter, fisioterapis, atau ahli gizi.</p>
+  </section>`;
+}
+function shareToggles(share) {
+  return SHARE_PARTS.map(([k, l, d]) => `<label class="tgl"><input type="checkbox" data-sh="${k}" ${share[k] ? 'checked' : ''}><span class="grow"><b>${esc(l)}</b><span class="muted small">${esc(d)}</span></span></label>`).join('');
+}
+function previewHtml(share) {
+  return `<pre class="pv">${esc(buildContext(share))}</pre>`;
+}
+// Persetujuan sekali di awal: apa yang dikirim, ke mana, dan pilihan datanya.
+function aiConsentSheet(onOk) {
+  const share = aiShare();
+  openSheet(`<h3>Sebelum bertanya ke coach</h3>
+    <p>Pertanyaanmu dan ringkasan data yang kamu centang akan dikirim ke Anthropic, pembuat Claude, memakai kunci API-mu. LiftLife tidak punya server, jadi tidak ada pihak lain yang ikut menerima.</p>
+    <p class="muted small">Data hanya dikirim saat kamu menekan Kirim. Cara Anthropic memproses data API diatur oleh ketentuan akun Claude API-mu. Pilihan ini bisa diubah kapan saja di pengaturan coach.</p>
+    <p class="lbl">Data yang boleh dipakai coach</p>${shareToggles(share)}
+    <button class="btn wide" id="cs-pv">Lihat data yang akan dikirim</button><div id="cs-pvbox"></div>
+    <button class="btn primary wide big-btn" id="cs-ok">Setuju dan kirim</button>
+    <button class="btn ghost wide" id="cs-no">Batal</button>`, body => {
+    body.addEventListener('change', e => { const k = e.target.dataset.sh; if (k) { share[k] = e.target.checked; const b = body.querySelector('#cs-pvbox'); if (b.innerHTML) b.innerHTML = previewHtml(share); } });
+    body.addEventListener('click', async e => {
+      if (e.target.closest('#cs-pv')) { body.querySelector('#cs-pvbox').innerHTML = previewHtml(share); return; }
+      if (e.target.closest('#cs-no')) { closeSheet(); return; }
+      if (e.target.closest('#cs-ok')) { await setSetting('aiShare', share); await setSetting('aiConsent', Date.now()); closeSheet(); onOk(); }
+    });
+  });
+}
+function aiPreviewSheet() {
+  openSheet(`<h3>Data yang dikirim ke coach</h3><p class="muted small">Ini persis ringkasan yang ikut terkirim bersama pertanyaanmu, berdasarkan pilihan di pengaturan coach. Nama dan kontakmu tidak pernah ikut.</p>${previewHtml(aiShare())}<button class="btn wide" id="pv-set">Ubah pilihan data</button>`, body => {
+    body.querySelector('#pv-set').addEventListener('click', () => { closeSheet(); aiSettingsSheet(); });
+  });
+}
+function aiSettingsSheet() {
+  const s = db.settings, share = aiShare();
+  openSheet(`<h3>Pengaturan coach</h3>
+    <p class="lbl">Kunci API Claude</p>
+    ${s.aiKey ? `<div class="li"><span class="grow mono">${esc(maskKey(s.aiKey))}</span><button class="btn danger-link" id="st-delkey">Hapus kunci</button></div>` : ''}
+    <div class="row"><input class="inp grow" id="st-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${s.aiKey ? 'Ganti dengan kunci baru' : 'sk-ant-…'}" aria-label="Kunci API Claude"><button class="btn" id="st-savekey">Simpan</button></div>
+    <p class="muted small">Kunci hanya disimpan di HP ini, tidak ikut ekspor CSV, dan ikut terhapus saat "Hapus semua data". Buat dan atur kunci di platform.claude.com.</p>
+    <label class="lbl">Model<select class="inp" id="st-model">${AI_MODELS.map(m => `<option value="${m.id}" ${m.id === aiModel().id ? 'selected' : ''}>${esc(m.name)}: ${esc(m.note)}</option>`).join('')}</select></label>
+    <p class="muted small">Biaya per pertanyaan hanya perkiraan dan bergantung pada panjang jawaban. Pemakaian dan saldo terlihat di platform.claude.com.</p>
+    <p class="lbl">Data yang boleh dipakai coach</p>${shareToggles(share)}
+    <button class="btn wide" id="st-pv">Lihat data yang akan dikirim</button><div id="st-pvbox"></div>`, body => {
+    body.addEventListener('change', async e => {
+      const k = e.target.dataset.sh;
+      if (k) { share[k] = e.target.checked; await setSetting('aiShare', { ...share }); const b = body.querySelector('#st-pvbox'); if (b.innerHTML) b.innerHTML = previewHtml(share); if (parseHash().view === 'coach') render(); return; }
+      if (e.target.id === 'st-model') { await setSetting('aiModel', e.target.value); toast('Model coach: ' + aiModel().name + '.'); if (parseHash().view === 'coach') render(); }
+    });
+    body.addEventListener('click', async e => {
+      if (e.target.closest('#st-pv')) { body.querySelector('#st-pvbox').innerHTML = previewHtml(share); return; }
+      if (e.target.closest('#st-savekey')) { if (await saveAiKey(body.querySelector('#st-key').value)) { closeSheet(); render(); } return; }
+      if (e.target.closest('#st-delkey')) {
+        if (!(await ask('Hapus kunci API dari HP ini? Coach tidak bisa menjawab sampai kunci baru disimpan.', 'Hapus', true))) return;
+        await setSetting('aiKey', ''); toast('Kunci API dihapus dari HP ini.'); render();
+      }
+    });
+  });
+}
+async function saveAiKey(v) {
+  const k = String(v || '').trim();
+  if (!/^sk-ant-[A-Za-z0-9_-]{16,}$/.test(k)) { toast('Kunci API Claude diawali "sk-ant-". Salin ulang dari platform.claude.com.'); return false; }
+  await setSetting('aiKey', k); toast('Kunci disimpan di HP ini.'); return true;
 }
 
 // ================= Lembar: pilih gerakan =================
@@ -1416,7 +1547,7 @@ const A = {
   },
   async wipe() {
     if (!(await ask('Hapus SEMUA data LiftLife di HP ini? Ekspor dulu kalau ingin menyimpan cadangan.', 'Lanjut', true))) return;
-    if (!(await ask('Yakin? Latihan, berat badan, lingkar, catatan harian, makanan, kebiasaan, dan template akan hilang permanen.', 'Hapus semua', true))) return;
+    if (!(await ask('Yakin? Latihan, berat badan, lingkar, catatan harian, makanan, kebiasaan, template, serta kunci dan percakapan Coach AI akan hilang permanen.', 'Hapus semua', true))) return;
     await wipeAll(); rest = null; saveRest(); applyTheme(); toast('Semua data dihapus.'); go('#beranda');
   }
 };
@@ -1432,6 +1563,53 @@ async function discard(w) {
 }
 
 // ================= Perubahan input (autosave) =================
+Object.assign(A, {
+  aiSuggest(d) { const t = $('#ai-q'); if (t) { t.value = d.q; t.focus(); } },
+  aiSettings() { aiSettingsSheet(); },
+  aiPreview() { aiPreviewSheet(); },
+  aiStop() { if (aiRun.ctrl) aiRun.ctrl.abort(); },
+  async aiClear() {
+    if (!(await ask('Hapus seluruh percakapan dengan coach dari HP ini?', 'Hapus', true))) return;
+    await setSetting('aiChat', []); render();
+  },
+  async aiCopy() {
+    const q = ($('#ai-q')?.value || '').trim();
+    const txt = copyPrompt(q, buildContext(aiShare()));
+    try { await navigator.clipboard.writeText(txt); toast('Tersalin. Tempel di aplikasi Claude.'); }
+    catch (err) {
+      openSheet(`<h3>Salin untuk Claude</h3><p class="muted small">Tekan lama teks di bawah, pilih semua, lalu salin.</p><textarea class="inp" rows="10" readonly>${esc(txt)}</textarea>`);
+    }
+  },
+  async aiSend() {
+    if (aiRun.busy) return;
+    const t = $('#ai-q'); const q = (t ? t.value : '').trim();
+    if (!db.settings.aiKey) { toast('Simpan dulu kunci API Claude-mu.'); return; }
+    if (!q) { toast('Tulis dulu pertanyaannya.'); if (t) t.focus(); return; }
+    if (!db.settings.aiConsent) { ui.aiDraft = q; aiConsentSheet(() => A.aiSend()); return; }
+    const history = aiChat();
+    await setSetting('aiChat', [...history, { role: 'user', text: q, at: Date.now() }].slice(-40));
+    ui.aiDraft = '';
+    aiRun.busy = true; aiRun.text = ''; aiRun.ctrl = new AbortController();
+    render(); scrollChat();
+    let reply = null;
+    try {
+      const r = await askClaude({
+        key: db.settings.aiKey, model: aiModel().id,
+        system: systemPrompt(buildContext(aiShare())), userText: buildUserMessage(history, q), signal: aiRun.ctrl.signal,
+        onText: txt => { aiRun.text = txt; const el = $('#ai-live'); if (el) el.innerHTML = mdLite(txt); }
+      });
+      reply = { role: 'ai', text: r.text, at: Date.now() };
+    } catch (err) {
+      if (err && err.name === 'AbortError') reply = aiRun.text ? { role: 'ai', text: aiRun.text + '\n\n(Dihentikan.)', at: Date.now() } : null;
+      else reply = { role: 'ai', err: err.message || 'Terjadi kesalahan.', at: Date.now() };
+    }
+    aiRun.busy = false; aiRun.ctrl = null; aiRun.text = '';
+    const d = $('#ai-q'); if (d) ui.aiDraft = d.value;
+    if (reply) await setSetting('aiChat', [...aiChat(), reply].slice(-40));
+    if (parseHash().view === 'coach') { render(); scrollChat(); }
+    else if (reply && !reply.err) toast('Coach sudah menjawab. Buka Coach AI untuk membaca.');
+  }
+});
 const CH = {
   async tplName(el) { const t = db.templates.get(el.dataset.id); await save('templates', { ...t, name: el.value.trim() || 'Template' }); },
   async tplItem(el) {
@@ -1463,6 +1641,7 @@ const CH = {
 
 // ================= Form =================
 const FORMS = {
+  async aiKey(f) { if (await saveAiKey(f.querySelector('#ai-key').value)) render(); },
   async bwQuick(form) {
     const kg = parseNum(form.querySelector('#bwq').value);
     if (!validBw(kg)) return;
@@ -1559,6 +1738,7 @@ async function init() {
     const k = el.dataset.ch;
     if (k && CH[k]) CH[k](el);
   });
+  document.addEventListener('input', e => { if (e.target.id === 'ai-q') ui.aiDraft = e.target.value; });
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-form]');
     if (!f) return;

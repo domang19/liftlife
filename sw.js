@@ -1,8 +1,8 @@
 // Service worker LiftLife: simpan semua file aplikasi supaya jalan tanpa internet.
-const VERSION = 'liftlife-v1.3.3';
+const VERSION = 'liftlife-v1.4.0';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
-  './js/app.js', './js/store.js', './js/calc.js', './js/csv.js', './js/ui.js', './js/data.js', './js/figure.js', './js/guides.js', './js/coach.js', './js/foods.js',
+  './js/app.js', './js/store.js', './js/calc.js', './js/csv.js', './js/ui.js', './js/data.js', './js/figure.js', './js/guides.js', './js/coach.js', './js/foods.js', './js/ai.js',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];
 self.addEventListener('install', e => {
