@@ -6,8 +6,8 @@ import { loadOf, workoutBw, e1rm, muscleWeek, avg7, addDays, fmtKg, fmt1, fmtInt
 import { ACTIVITY, calorieNeeds, sortMeals } from './foods.js';
 
 export const AI_MODELS = [
-  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'paling cermat, sekitar Rp400–800 per pertanyaan' },
-  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'seimbang, sekitar Rp200–400 per pertanyaan' },
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'paling cermat, sekitar Rp500–1.000 per pertanyaan' },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'seimbang, sekitar Rp250–500 per pertanyaan' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'paling hemat, di bawah Rp50 per pertanyaan' }
 ];
 export const DEFAULT_MODEL = 'claude-opus-5-6';
