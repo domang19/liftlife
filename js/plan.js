@@ -86,6 +86,7 @@ export const GOALS = [
 ];
 function dose(goal, level, compound, ex) {
   if (ex.type === 'durasi') return { sets: 3, reps: goal === 'bugar' ? 40 : 30 };
+  if (ex.type === 'bb' && equipOf(ex) === 'badan') return { sets: 3, reps: goal === 'kekuatan' ? 8 : goal === 'bugar' ? 15 : 12 };
   if (goal === 'kekuatan') return compound ? { sets: level === 'pemula' ? 3 : 4, reps: level === 'pemula' ? 6 : 5 } : { sets: 3, reps: 8 };
   if (goal === 'bugar') return { sets: compound ? 3 : 2, reps: compound ? 12 : 15 };
   return { sets: 3, reps: compound ? 8 : 12 };

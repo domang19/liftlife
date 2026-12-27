@@ -448,7 +448,7 @@ h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.02em; }
 .streak .sep{width:1px;height:14px;background:currentColor;opacity:.3}
 .streak .muted-l{opacity:.7;font-size:12px;flex-basis:100%;padding-left:26px}
 .heat-card{margin:12px 0}
-.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 auto;min-width:30%}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 0;min-width:max-content;white-space:nowrap;padding-left:10px;padding-right:10px}
 .plan-grid{display:flex;gap:12px;align-items:flex-start}
 .plan-map{flex:0 0 108px}
 .plan-grid .li{padding:8px 0}
