@@ -92,7 +92,7 @@ function viewBeranda() {
   ${needBackup ? `<a class="banner soft" href="#lainnya"><b>Cadangkan datamu</b><span>${db.settings.lastExport ? 'Ekspor CSV terakhir lebih dari 7 hari lalu.' : 'Datamu belum pernah diekspor.'}</span><span class="go">Ekspor</span></a>` : ''}
   <section class="card">
     <h2>Mulai latihan</h2>
-    ${tpls.length ? tpls.map(t => `<div class="li"><div><b>${esc(t.name)}</b><span class="muted small">${t.items.length} gerakan${lastUsed(t.id)}</span></div><button class="btn" data-a="startTpl" data-id="${t.id}">Mulai</button></div>`).join('') : '<p class="muted">Belum ada template. Susun rencana latihan, atau simpan latihan selesai sebagai template.</p><a class="btn wide" href="#rencana">Susun rencana latihan</a>'}
+    ${tpls.length ? tpls.map(t => `<div class="li"><div class="grow"><b>${esc(t.name)}</b><span class="muted small">${t.items.length} gerakan${lastUsed(t.id)}</span></div><button class="btn" data-a="startTpl" data-id="${t.id}">Mulai</button></div>`).join('') : '<p class="muted">Belum ada template. Susun rencana latihan, atau simpan latihan selesai sebagai template.</p><a class="btn wide" href="#rencana">Susun rencana latihan</a>'}
     <button class="btn primary wide" data-a="startEmpty">Mulai latihan kosong</button>
   </section>
   <section class="card">
