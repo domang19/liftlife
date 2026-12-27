@@ -98,16 +98,78 @@ const RAW = [
   ['Mountain Climber', 'Perut', ['Bahu depan', 'Paha depan'], 'durasi', 45],
   ['Wall Sit', 'Paha depan', ['Bokong'], 'durasi', 60],
   ['Superman', 'Punggung bawah', ['Bokong'], 'bb', 45],
-  ['Lunge berat badan', 'Paha depan', ['Bokong'], 'bb', 60]
+  ['Lunge berat badan', 'Paha depan', ['Bokong'], 'bb', 60],
+  // ---- Versi 3: gym dan di rumah (b084 dst.) ----
+  ["Decline Bench Press (barbel)", "Dada", ["Trisep", "Bahu depan"], 'beban', 150],
+  ["Dumbbell Fly", "Dada", ["Bahu depan"], 'beban', 75],
+  ["Incline Fly (dumbel)", "Dada", ["Bahu depan"], 'beban', 75],
+  ["Incline Chest Press (mesin)", "Dada", ["Bahu depan", "Trisep"], 'beban', 90],
+  ["Smith Machine Bench Press", "Dada", ["Trisep", "Bahu depan"], 'beban', 120],
+  ["Cable Crossover (dari bawah)", "Dada", ["Bahu depan"], 'beban', 60],
+  ["Push-up lebar", "Dada", ["Bahu depan", "Trisep"], 'bb', 60, 'cal'],
+  ["Push-up lutut", "Dada", ["Trisep", "Bahu depan"], 'bb', 60, 'cal'],
+  ["Wide-Grip Lat Pulldown", "Punggung", ["Bisep", "Bahu belakang"], 'beban', 90],
+  ["Close-Grip Lat Pulldown", "Punggung", ["Bisep"], 'beban', 90],
+  ["Straight-Arm Pulldown (kabel)", "Punggung", ["Trisep", "Bahu belakang"], 'beban', 60],
+  ["Chest-Supported Row (dumbel)", "Punggung", ["Bahu belakang", "Bisep"], 'beban', 90],
+  ["Row (mesin)", "Punggung", ["Bahu belakang", "Bisep"], 'beban', 90],
+  ["Pendlay Row (barbel)", "Punggung", ["Bahu belakang", "Bisep", "Punggung bawah"], 'beban', 120],
+  ["Rack Pull (barbel)", "Punggung bawah", ["Trapezius", "Bokong", "Paha belakang", "Punggung"], 'beban', 150],
+  ["Shrug (barbel)", "Trapezius", ["Lengan bawah"], 'beban', 75],
+  ["Good Morning (barbel)", "Paha belakang", ["Punggung bawah", "Bokong"], 'beban', 120],
+  ["Arnold Press (dumbel)", "Bahu depan", ["Bahu samping", "Trisep"], 'beban', 90],
+  ["Front Raise (dumbel)", "Bahu depan", [], 'beban', 60],
+  ["Upright Row (kabel)", "Bahu samping", ["Trapezius"], 'beban', 75],
+  ["Rear Delt Fly (kabel)", "Bahu belakang", ["Trapezius"], 'beban', 60],
+  ["Landmine Press", "Bahu depan", ["Dada", "Trisep"], 'beban', 90],
+  ["Lateral Raise (mesin)", "Bahu samping", [], 'beban', 60],
+  ["Incline Dumbbell Curl", "Bisep", ["Lengan bawah"], 'beban', 75],
+  ["Concentration Curl", "Bisep", [], 'beban', 60],
+  ["EZ-Bar Curl", "Bisep", ["Lengan bawah"], 'beban', 75],
+  ["Hammer Curl tali (kabel)", "Bisep", ["Lengan bawah"], 'beban', 60],
+  ["Triceps Pushdown tali (kabel)", "Trisep", [], 'beban', 60],
+  ["Overhead Triceps Extension (dumbel)", "Trisep", [], 'beban', 75],
+  ["Triceps Kickback (dumbel)", "Trisep", [], 'beban', 60],
+  ["Reverse Curl (barbel)", "Lengan bawah", ["Bisep"], 'beban', 60],
+  ["Walking Lunge (dumbel)", "Paha depan", ["Bokong", "Adduktor"], 'beban', 90],
+  ["Step-up (dumbel)", "Paha depan", ["Bokong"], 'beban', 75],
+  ["Sumo Deadlift (barbel)", "Bokong", ["Adduktor", "Paha belakang", "Punggung bawah"], 'beban', 180],
+  ["Romanian Deadlift (dumbel)", "Paha belakang", ["Bokong", "Punggung bawah"], 'beban', 120],
+  ["Hip Thrust satu kaki", "Bokong", ["Paha belakang"], 'bb', 60, 'cal'],
+  ["Smith Machine Squat", "Paha depan", ["Bokong"], 'beban', 120],
+  ["Sumo Squat (dumbel)", "Adduktor", ["Paha depan", "Bokong"], 'beban', 90],
+  ["Reverse Lunge", "Paha depan", ["Bokong"], 'bb', 60, 'cal'],
+  ["Calf Raise satu kaki", "Betis", [], 'bb', 45, 'cal'],
+  ["Cossack Squat", "Adduktor", ["Paha depan", "Bokong"], 'bb', 60, 'cal'],
+  ["Frog Pump", "Bokong", [], 'bb', 45, 'cal'],
+  ["Bicycle Crunch", "Perut", [], 'bb', 45, 'cal'],
+  ["Dead Bug", "Perut", [], 'bb', 45, 'cal'],
+  ["Russian Twist", "Perut", [], 'bb', 45, 'cal'],
+  ["Ab Wheel Rollout", "Perut", ["Punggung", "Bahu depan"], 'bb', 75],
+  ["Reverse Crunch", "Perut", [], 'bb', 45, 'cal'],
+  ["Lying Leg Raise", "Perut", [], 'bb', 60, 'cal'],
+  ["Bird Dog", "Punggung bawah", ["Bokong", "Perut"], 'bb', 45, 'cal'],
+  ["Jumping Jack", "Lainnya", ["Betis", "Bahu samping"], 'durasi', 30, 'cal'],
+  ["High Knees", "Lainnya", ["Paha depan", "Perut"], 'durasi', 30, 'cal'],
+  ["Lompat tali", "Betis", ["Bahu depan", "Lengan bawah"], 'durasi', 45, 'cal'],
+  ["Bear Crawl", "Bahu depan", ["Perut", "Paha depan"], 'durasi', 45, 'cal'],
+  ["Inchworm", "Paha belakang", ["Bahu depan", "Perut"], 'bb', 45, 'cal'],
+  ["Row handuk di pintu", "Punggung", ["Bisep", "Bahu belakang"], 'bb', 60, 'cal'],
+  ["Pull-up genggaman netral", "Punggung", ["Bisep", "Lengan bawah"], 'bb', 150, 'cal'],
+  ["Negative Pull-up", "Punggung", ["Bisep"], 'bb', 120, 'cal'],
+  ["Kettlebell Swing", "Bokong", ["Paha belakang", "Punggung bawah"], 'beban', 90],
+  ["Thruster (dumbel)", "Paha depan", ["Bahu depan", "Bokong", "Trisep"], 'beban', 90]
 ];
 
 // Gerakan kalistenik (berat badan): yang lama dan yang baru
 const CAL_OLD = ['b008', 'b009', 'b012', 'b013', 'b022', 'b047', 'b056', 'b057', 'b058'];
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 
-export const SEED_EXERCISES = RAW.map(([name, primary, secondary, type, rest], i) => {
+export const SEED_EXERCISES = RAW.map(([name, primary, secondary, type, rest, tag], i) => {
   const id = 'b' + String(i + 1).padStart(3, '0');
-  return { id, name, primary, secondary, type, rest, custom: false, archived: false, seedVer: i >= 60 ? 2 : 1 };
+  const e = { id, name, primary, secondary, type, rest, custom: false, archived: false, seedVer: i >= 83 ? 3 : i >= 60 ? 2 : 1 };
+  if (tag === 'cal') e.cal = true;
+  return e;
 });
 export const CAL_IDS = new Set([...CAL_OLD, ...SEED_EXERCISES.filter(e => e.seedVer === 2).map(e => e.id)]);
 export const isCal = ex => !!ex && (CAL_IDS.has(ex.id) || !!ex.cal);
